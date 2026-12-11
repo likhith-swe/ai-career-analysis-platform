@@ -1,0 +1,133 @@
+export interface JobPostPreset {
+  id: string;
+  title: string;
+  org: string;
+  type: "Internship" | "Full-time";
+  location: string;
+  ctc: string;
+  blurb: string;
+  required: string[];
+}
+
+export const JOB_POST_PRESETS: JobPostPreset[] = [
+  {
+    id: "sde-intern-zeta",
+    title: "Software Development Intern (Fresher)",
+    org: "Zeta",
+    type: "Internship",
+    location: "Bengaluru",
+    ctc: "₹50,000 / month",
+    blurb: "Fresher core banking surfaces in Java and Python, shipped behind feature flags.",
+    required: ["Python", "DSA", "Git & CI/CD", "SQL"],
+  },
+  {
+    id: "data-analyst-meesho",
+    title: "Data Analyst Intern (Fresher)",
+    org: "Meesho",
+    type: "Internship",
+    location: "Bengaluru",
+    ctc: "₹40,000 / month",
+    blurb: "Entry-level marketplace funnel reporting, cohort cuts and weekly seller insights.",
+    required: ["SQL", "Advanced Excel", "Python", "Statistics"],
+  },
+  {
+    id: "frontend-razorpay",
+    title: "Frontend Engineer — New Grad (Fresher)",
+    org: "Razorpay",
+    type: "Full-time",
+    location: "Remote",
+    ctc: "₹18 LPA",
+    blurb: "Fresher payments dashboard role used by 3L+ merchants; design-system ownership.",
+    required: ["JavaScript", "TypeScript", "React", "Git & CI/CD"],
+  },
+  {
+    id: "ml-swiggy",
+    title: "Junior Machine Learning Engineer (Fresher)",
+    org: "Swiggy",
+    type: "Full-time",
+    location: "Hyderabad",
+    ctc: "₹22 LPA",
+    blurb: "0-1 yr role building ETA prediction and restaurant ranking models in production.",
+    required: ["Python", "Machine Learning", "SQL", "Statistics"],
+  },
+  {
+    id: "growth-cult",
+    title: "Junior Growth Analyst (Fresher)",
+    org: "Cult.fit",
+    type: "Full-time",
+    location: "Mumbai",
+    ctc: "₹12 LPA",
+    blurb: "Entry-level experiment roadmap support for retention and subscription upsell.",
+    required: ["Advanced Excel", "Statistics", "SQL", "Growth Marketing"],
+  },
+  {
+    id: "devops-freshworks",
+    title: "Junior DevOps Engineer (Fresher)",
+    org: "Freshworks",
+    type: "Full-time",
+    location: "Chennai",
+    ctc: "₹14 LPA",
+    blurb: "0-1 yr multi-tenant CI/CD, cost control and observability for a global SaaS stack.",
+    required: ["Linux", "Docker", "Git & CI/CD", "AWS"],
+  },
+  {
+    id: "product-analyst-cred",
+    title: "Associate Product Analyst (Fresher)",
+    org: "CRED",
+    type: "Full-time",
+    location: "Bengaluru",
+    ctc: "₹16 LPA",
+    blurb: "Entry-level role owning the credit-card spend dashboard and hypothesis backlog.",
+    required: ["SQL", "Statistics", "Advanced Excel", "Communication"],
+  },
+  {
+    id: "backend-zepto",
+    title: "Junior Backend Engineer — Node.js (Fresher)",
+    org: "Zepto",
+    type: "Full-time",
+    location: "Mumbai",
+    ctc: "₹15 LPA",
+    blurb: "0-1 yr 10-minute grocery supply chain: order state, inventory and pricing services.",
+    required: ["Node.js", "JavaScript", "SQL", "Git & CI/CD"],
+  },
+  {
+    id: "uiux-dream11",
+    title: "Junior UI/UX Designer (Fresher)",
+    org: "Dream11",
+    type: "Full-time",
+    location: "Mumbai",
+    ctc: "₹10 LPA",
+    blurb: "Entry-level contest creation flows, motion specs and a living design system.",
+    required: ["Figma", "Communication", "JavaScript"],
+  },
+  {
+    id: "llm-sarvam",
+    title: "Graduate LLM Application Engineer (Fresher)",
+    org: "Sarvam AI",
+    type: "Full-time",
+    location: "Bengaluru",
+    ctc: "₹28 LPA",
+    blurb: "New-grad multilingual RAG pipelines, eval harnesses and inference cost tuning.",
+    required: ["Python", "LLMs", "Machine Learning", "Git & CI/CD"],
+  },
+  {
+    id: "ba-tcs",
+    title: "Graduate Business Analyst (Fresher)",
+    org: "TCS Digital",
+    type: "Full-time",
+    location: "Pune",
+    ctc: "₹8 LPA",
+    blurb: "Campus/fresher requirement elicitation, process maps and executive reporting packs.",
+    required: ["Advanced Excel", "SQL", "Communication", "Statistics"],
+  },
+  {
+    id: "qa-browserstack",
+    title: "Junior SDET — Test Automation (Fresher)",
+    org: "BrowserStack",
+    type: "Full-time",
+    location: "Remote",
+    ctc: "₹13 LPA",
+    blurb: "Entry-level framework engineering for cross-browser regression at scale.",
+    required: ["JavaScript", "Test Automation", "Git & CI/CD", "Communication"],
+  },
+];

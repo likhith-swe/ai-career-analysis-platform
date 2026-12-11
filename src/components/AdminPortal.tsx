@@ -1,0 +1,396 @@
+"use client";
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Database, Download, Loader2, Lock, RefreshCw, ShieldAlert, ShieldCheck, UserCheck } from "lucide-react";
+import { authClient } from "@/lib/auth-client";
+import type { AdminLoginRow, AdminUserSummary } from "@/lib/admin";
+
+interface AdminOverviewResponse {
+  storage: { database: string; tables: string[] };
+  stats: {
+    totalUsers: number;
+    totalLogins: number;
+    activeSessions: number;
+    totalAssessments: number;
+  };
+  users: AdminUserSummary[];
+  logins: AdminLoginRow[];
+}
+
+export function AdminPortal() {
+  const router = useRouter();
+  const [status, setStatus] = useState<"loading" | "unauthenticated" | "forbidden" | "authorized">("loading");
+  const [currentEmail, setCurrentEmail] = useState("");
+  const [data, setData] = useState<AdminOverviewResponse | null>(null);
+  const [query, setQuery] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+
+  const loadOverview = useCallback(async () => {
+    setError("");
+    try {
+      const [meRes, adminRes] = await Promise.all([
+        fetch("/api/auth/me", { cache: "no-store" }),
+        fetch("/api/admin/logins", { cache: "no-store" }),
+      ]);
+      const me = (await meRes.json()) as { user?: { email?: string } | null };
+      setCurrentEmail(me.user?.email ?? "");
+      if (adminRes.status === 401) {
+        setData(null);
+        setStatus("unauthenticated");
+        return;
+      }
+      if (adminRes.status === 403) {
+        setData(null);
+        setStatus("forbidden");
+        return;
+      }
+      if (!adminRes.ok) {
+        const body = (await adminRes.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error ?? "Failed to load admin records.");
+      }
+      const overview = (await adminRes.json()) as AdminOverviewResponse;
+      setData(overview);
+      setStatus("authorized");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load admin portal.");
+      setStatus("unauthenticated");
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadOverview();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [loadOverview]);
+
+  async function signInAdmin(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const result = await authClient.signIn.email({
+        email: email.trim().toLowerCase(),
+        password,
+        callbackURL: "/admin",
+      });
+      if (result.error) {
+        throw new Error(result.error.message ?? "Invalid email or password.");
+      }
+      await loadOverview();
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Admin sign-in failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    setBusy(true);
+    await authClient.signOut().catch(() => undefined);
+    setData(null);
+    setStatus("unauthenticated");
+    setCurrentEmail("");
+    setBusy(false);
+    router.refresh();
+  }
+
+  async function toggleAdminRole(target: AdminUserSummary) {
+    setRoleBusyId(target.id);
+    setError("");
+    try {
+      const nextRole = target.isAdmin ? "user" : "admin";
+      const response = await fetch("/api/admin/logins", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserId: target.id, role: nextRole }),
+      });
+      const payload = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Could not update user role.");
+      await loadOverview();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not update user role.");
+    } finally {
+      setRoleBusyId(null);
+    }
+  }
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filteredUsers = useMemo(() => {
+    if (!data) return [];
+    if (!normalizedQuery) return data.users;
+    return data.users.filter(
+      (u) =>
+        u.name.toLowerCase().includes(normalizedQuery) ||
+        u.email.toLowerCase().includes(normalizedQuery) ||
+        u.targetRole.toLowerCase().includes(normalizedQuery) ||
+        u.providers.some((p) => p.toLowerCase().includes(normalizedQuery)),
+    );
+  }, [data, normalizedQuery]);
+
+  const filteredLogins = useMemo(() => {
+    if (!data) return [];
+    if (!normalizedQuery) return data.logins;
+    return data.logins.filter(
+      (row) =>
+        row.name.toLowerCase().includes(normalizedQuery) ||
+        row.email.toLowerCase().includes(normalizedQuery) ||
+        row.provider.toLowerCase().includes(normalizedQuery) ||
+        row.targetRole.toLowerCase().includes(normalizedQuery),
+    );
+  }, [data, normalizedQuery]);
+
+  const csvHref = `/api/admin/logins?format=csv${normalizedQuery ? `&q=${encodeURIComponent(normalizedQuery)}` : ""}`;
+
+  if (status === "loading") {
+    return (
+      <div className="page-pad" style={{ paddingTop: 64, paddingBottom: 80 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <Loader2 size={18} className="animate-spin" color="var(--orange)" />
+          <span className="eyebrow">Verifying administrator session…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (status === "unauthenticated") {
+    return (
+      <div className="page-pad" style={{ maxWidth: 640, paddingTop: 56, paddingBottom: 80 }}>
+        <span className="eyebrow" style={{ color: "var(--orange)" }}>§ Restricted · Administrator Access Only</span>
+        <h1 className="page-title" style={{ marginTop: 14 }}>
+          Admin <em>login</em>
+        </h1>
+        <p className="page-copy" style={{ marginBottom: 28 }}>
+          Sign in with an administrator account to inspect registered users, login timestamps stored in Neon PostgreSQL, and download the logins CSV report.
+        </p>
+
+        <form onSubmit={signInAdmin} style={{ padding: 26, border: "1px solid var(--ink)", background: "rgba(25,25,22,.025)" }}>
+          <div className="field">
+            <label className="field-label" htmlFor="admin-email">Administrator email</label>
+            <input
+              id="admin-email"
+              className="input"
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="admin@domain.com"
+              disabled={busy}
+            />
+          </div>
+          <div className="field">
+            <label className="field-label" htmlFor="admin-password">Password</label>
+            <input
+              id="admin-password"
+              className="input"
+              type="password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              disabled={busy}
+            />
+          </div>
+          {error && <p className="notice error" role="alert" style={{ marginBottom: 16 }}>{error}</p>}
+          <button type="submit" className="btn btn-dark" style={{ width: "100%" }} disabled={busy}>
+            {busy ? <Loader2 size={15} className="animate-spin" /> : <Lock size={15} />}
+            {busy ? "Signing in…" : "Sign in to admin portal"}
+            <ArrowRight size={15} />
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  if (status === "forbidden") {
+    return (
+      <div className="page-pad" style={{ maxWidth: 680, paddingTop: 56, paddingBottom: 80 }}>
+        <span className="eyebrow" style={{ color: "var(--red)" }}>§ Access Denied · Admin Only</span>
+        <h1 className="page-title" style={{ marginTop: 14 }}>
+          Restricted <em>portal</em>
+        </h1>
+        <div className="notice error" role="alert" style={{ marginTop: 20, marginBottom: 24 }}>
+          <ShieldAlert size={16} style={{ display: "inline", marginRight: 8 }} />
+          Signed in as <strong>{currentEmail || "non-admin account"}</strong>, which does not have administrator permissions. Only admin accounts can view login telemetry and export user CSV files.
+        </div>
+        <button type="button" className="btn btn-dark" onClick={() => void signOut()} disabled={busy}>
+          Sign out &amp; switch to admin account
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="page-pad page-intro">
+        <div>
+          <span className="eyebrow" style={{ color: "var(--green)" }}>
+            <ShieldCheck size={12} style={{ display: "inline", marginRight: 6 }} />
+            Admin portal · {currentEmail}
+          </span>
+          <h1 className="page-title">
+            Login <em>registry</em>
+          </h1>
+        </div>
+        <div>
+          <p className="page-copy">
+            All accounts and sign-in events are persisted in <strong>{data?.storage.database ?? "Neon PostgreSQL"}</strong> across{" "}
+            <code>{data?.storage.tables.join(", ")}</code>.
+          </p>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
+            <a href={csvHref} download className="btn btn-orange">
+              <Download size={15} /> Export logins CSV
+            </a>
+            <button type="button" className="btn" onClick={() => void loadOverview()} disabled={busy}>
+              <RefreshCw size={14} /> Refresh
+            </button>
+            <button type="button" className="btn btn-quiet" onClick={() => void signOut()} disabled={busy}>
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="page-pad" style={{ paddingTop: 16 }}>
+          <p className="notice error" role="alert">{error}</p>
+        </div>
+      )}
+
+      {data && (
+        <div className="page-pad" style={{ paddingTop: 32, paddingBottom: 70 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 16, marginBottom: 34 }}>
+            {[
+              ["Total accounts", data.stats.totalUsers],
+              ["Logins recorded till date", data.stats.totalLogins],
+              ["Active sessions", data.stats.activeSessions],
+              ["Assessments run", data.stats.totalAssessments],
+            ].map(([label, value]) => (
+              <div key={String(label)} style={{ padding: 20, border: "1px solid var(--ink)", background: "rgba(25,25,22,.025)" }}>
+                <span className="micro">{label}</span>
+                <strong style={{ display: "block", fontSize: 34, lineHeight: 1.1, marginTop: 8 }}>{value}</strong>
+              </div>
+            ))}
+          </div>
+
+          <div className="notice" style={{ marginBottom: 28, display: "flex", alignItems: "center", gap: 12 }}>
+            <Database size={16} />
+            <span>
+              <strong>Storage location:</strong> PostgreSQL database (<code>user</code>, <code>session</code>, <code>account</code>, and permanent audit table <code>login_events</code>). Historical accounts + sessions and every new sign-in are included in both tables and the CSV download.
+            </span>
+          </div>
+
+          <div className="field" style={{ maxWidth: 420, marginBottom: 28 }}>
+            <label className="field-label" htmlFor="admin-search">Filter accounts &amp; logins</label>
+            <input
+              id="admin-search"
+              className="input"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, email, provider, or role…"
+            />
+          </div>
+
+          <section style={{ marginBottom: 48 }}>
+            <span className="section-label">01 · Accounts till now ({filteredUsers.length})</span>
+            <div style={{ overflowX: "auto", marginTop: 14 }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                <thead>
+                  <tr style={{ borderBottom: "1px solid var(--ink)" }}>
+                    <th style={{ padding: "12px 10px 12px 0" }}>Name &amp; Email</th>
+                    <th style={{ padding: 10 }}>Role</th>
+                    <th style={{ padding: 10 }}>Providers</th>
+                    <th style={{ padding: 10 }}>Target Role</th>
+                    <th style={{ padding: 10 }}>Scans / Mocks / Video</th>
+                    <th style={{ padding: 10 }}>Logins</th>
+                    <th style={{ padding: 10 }}>Last Login</th>
+                    <th style={{ padding: "10px 0 10px 10px" }}>Access</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredUsers.map((item) => (
+                    <tr key={item.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                      <td style={{ padding: "14px 10px 14px 0" }}>
+                        <strong>{item.name}</strong>
+                        <span className="micro" style={{ display: "block" }}>{item.email}</span>
+                      </td>
+                      <td style={{ padding: 10 }}>
+                        <span className="micro" style={{ color: item.isAdmin ? "var(--orange)" : "var(--ink)", fontWeight: 700 }}>
+                          {item.isAdmin ? "ADMIN" : "USER"}
+                        </span>
+                      </td>
+                      <td style={{ padding: 10 }}>{item.providers.join(", ")}</td>
+                      <td style={{ padding: 10 }}>{item.targetRole || "—"}</td>
+                      <td style={{ padding: 10 }}>
+                        {item.scansCount} / {item.mocksCount} / {item.videosCount}
+                      </td>
+                      <td style={{ padding: 10 }}>{item.loginCount}</td>
+                      <td style={{ padding: 10 }}>
+                        {new Date(item.lastLoginAt).toLocaleString()}
+                      </td>
+                      <td style={{ padding: "10px 0 10px 10px" }}>
+                        <button
+                          type="button"
+                          className="btn btn-small"
+                          disabled={roleBusyId === item.id}
+                          onClick={() => void toggleAdminRole(item)}
+                        >
+                          <UserCheck size={12} /> {item.isAdmin ? "Set User" : "Make Admin"}
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section>
+            <span className="section-label">02 · Login activity till date ({filteredLogins.length})</span>
+            <div style={{ overflowX: "auto", marginTop: 14 }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                <thead>
+                  <tr style={{ borderBottom: "1px solid var(--ink)" }}>
+                    <th style={{ padding: "12px 10px 12px 0" }}>Logged In At</th>
+                    <th style={{ padding: 10 }}>Type</th>
+                    <th style={{ padding: 10 }}>Name &amp; Email</th>
+                    <th style={{ padding: 10 }}>Provider</th>
+                    <th style={{ padding: 10 }}>IP</th>
+                    <th style={{ padding: "10px 0 10px 10px" }}>Browser / Agent</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredLogins.map((row) => (
+                    <tr key={row.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                      <td style={{ padding: "12px 10px 12px 0", whiteSpace: "nowrap" }}>
+                        {new Date(row.loggedInAt).toLocaleString()}
+                      </td>
+                      <td style={{ padding: 10 }}>
+                        <span className="micro">{row.recordType}</span>
+                      </td>
+                      <td style={{ padding: 10 }}>
+                        <strong>{row.name}</strong>
+                        <span className="micro" style={{ display: "block" }}>{row.email}</span>
+                      </td>
+                      <td style={{ padding: 10 }}>{row.provider}</td>
+                      <td style={{ padding: 10 }}>{row.ipAddress || "—"}</td>
+                      <td style={{ padding: "12px 0 12px 10px", maxWidth: 260, overflowWrap: "anywhere" }}>
+                        <span className="micro">{row.userAgent ? row.userAgent.slice(0, 90) : "—"}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}

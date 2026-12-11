@@ -1,0 +1,133 @@
+import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { nextCookies } from "better-auth/next-js";
+import { cookies } from "next/headers";
+import { db } from "@/db";
+import { authSchema } from "@/db/auth-schema";
+import { recordLoginEvent } from "./admin";
+import {
+  claimGuestDataForId,
+  extractCookieValue,
+  GUEST_COOKIE,
+  hashBetterAuthPassword,
+  verifyLegacyOrBetterAuthPassword,
+} from "./guest-claim";
+
+export type SocialProviderId = "google" | "github" | "linkedin" | "vercel" | "discord";
+
+export type SocialProviderStatus = {
+  id: SocialProviderId;
+  label: string;
+  configured: boolean;
+  idEnv: string;
+  secretEnv: string;
+  docsUrl: string;
+};
+
+export const SOCIAL_PROVIDER_CATALOG: Array<Omit<SocialProviderStatus, "configured">> = [
+  { id: "google", label: "Google", idEnv: "GOOGLE_CLIENT_ID", secretEnv: "GOOGLE_CLIENT_SECRET", docsUrl: "https://console.cloud.google.com/apis/credentials" },
+  { id: "github", label: "GitHub", idEnv: "GITHUB_CLIENT_ID", secretEnv: "GITHUB_CLIENT_SECRET", docsUrl: "https://github.com/settings/developers" },
+  { id: "linkedin", label: "LinkedIn", idEnv: "LINKEDIN_CLIENT_ID", secretEnv: "LINKEDIN_CLIENT_SECRET", docsUrl: "https://www.linkedin.com/developers/apps" },
+  { id: "vercel", label: "Vercel", idEnv: "VERCEL_CLIENT_ID", secretEnv: "VERCEL_CLIENT_SECRET", docsUrl: "https://vercel.com/docs/sign-in-with-vercel/getting-started" },
+  { id: "discord", label: "Discord", idEnv: "DISCORD_CLIENT_ID", secretEnv: "DISCORD_CLIENT_SECRET", docsUrl: "https://discord.com/developers/applications" },
+];
+
+function buildSocialProviders(): NonNullable<BetterAuthOptions["socialProviders"]> {
+  const providers: Record<string, { clientId: string; clientSecret: string }> = {};
+  for (const item of SOCIAL_PROVIDER_CATALOG) {
+    const clientId = process.env[item.idEnv]?.trim();
+    const clientSecret = process.env[item.secretEnv]?.trim();
+    if (clientId && clientSecret) {
+      providers[item.id] = { clientId, clientSecret };
+    }
+  }
+  return providers as NonNullable<BetterAuthOptions["socialProviders"]>;
+}
+
+/** Returns public configuration status (never secret values) for supported social providers. */
+export function getSocialProviderStatuses(): SocialProviderStatus[] {
+  return SOCIAL_PROVIDER_CATALOG.map((item) => ({
+    ...item,
+    configured: Boolean(process.env[item.idEnv]?.trim() && process.env[item.secretEnv]?.trim()),
+  }));
+}
+
+async function resolveGuestIdFromContext(context: { headers?: Headers | null } | null) {
+  const headerGuest = extractCookieValue(context?.headers?.get("cookie"), GUEST_COOKIE);
+  if (headerGuest) return headerGuest;
+  try {
+    const jar = await cookies();
+    return jar.get(GUEST_COOKIE)?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export const auth = betterAuth({
+  appName: "ATS·LAB",
+  baseURL: process.env.BETTER_AUTH_URL
+    ? process.env.BETTER_AUTH_URL
+    : {
+        allowedHosts: [
+          "ai-career-analysis-platform.vercel.app",
+          "ai-career-analysis-platform-*.vercel.app",
+          "localhost:3000",
+          "127.0.0.1:3000",
+        ],
+        fallback: "https://ai-career-analysis-platform.vercel.app",
+        protocol: "auto",
+      },
+  trustedOrigins: [
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "https://ai-career-analysis-platform.vercel.app",
+    "https://*.vercel.app",
+  ],
+  database: drizzleAdapter(db, { provider: "pg", schema: authSchema }),
+  user: {
+    additionalFields: {
+      role: {
+        type: "string",
+        defaultValue: "user",
+        input: false,
+      },
+    },
+  },
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 8,
+    password: {
+      hash: hashBetterAuthPassword,
+      verify: verifyLegacyOrBetterAuthPassword,
+    },
+  },
+  socialProviders: buildSocialProviders(),
+  session: {
+    expiresIn: 60 * 60 * 24 * 30,
+    updateAge: 60 * 60 * 24,
+    cookieCache: {
+      enabled: true,
+      maxAge: 5 * 60,
+    },
+  },
+  account: {
+    accountLinking: {
+      enabled: true,
+      trustedProviders: ["google", "github", "linkedin", "vercel", "discord"],
+    },
+  },
+  databaseHooks: {
+    session: {
+      create: {
+        after: async (createdSession, context) => {
+          await recordLoginEvent(createdSession.userId, createdSession.ipAddress ?? null, createdSession.userAgent ?? null);
+          const guestId = await resolveGuestIdFromContext(context);
+          if (guestId) {
+            await claimGuestDataForId(createdSession.userId, guestId);
+          }
+        },
+      },
+    },
+  },
+  plugins: [nextCookies()],
+});

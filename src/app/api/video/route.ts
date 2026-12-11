@@ -1,0 +1,90 @@
+import { randomUUID } from "node:crypto";
+import { desc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import { videoAnalyses } from "@/db/schema";
+import { ensureIdentity } from "@/lib/auth";
+import { analyseWholeVideo } from "@/lib/gemini-video";
+import { cleanText, errorResponse } from "@/lib/http";
+import { buildLocalVideoReport, transcriptSignals } from "@/lib/video-analysis";
+import type { VideoMetrics, VideoReport } from "@/lib/types";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+export const maxDuration = 300;
+
+const supported = new Set(["video/mp4", "video/webm", "video/quicktime", "video/mpeg", "video/avi", "video/x-msvideo", "video/3gpp", "video/wmv"]);
+const numberOrNull = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : null;
+
+export async function GET() {
+  const identity = await ensureIdentity();
+  const history = await db.select().from(videoAnalyses).where(eq(videoAnalyses.ownerKey, identity.ownerKey)).orderBy(desc(videoAnalyses.createdAt)).limit(20);
+  return Response.json({ history, aiConfigured: Boolean(process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY) });
+}
+
+export async function POST(request: Request) {
+  try {
+    const identity = await ensureIdentity();
+    const form = await request.formData();
+    const file = form.get("video");
+    const metricsOnly = String(form.get("metricsOnly") ?? "") === "true";
+    let mimeType = "video/webm";
+    let fileName = cleanText(form.get("fileName"), 180) || "live-recording.webm";
+    let fileBytes = Math.max(0, Math.round(Number(form.get("fileBytes")) || 0));
+
+    if (!metricsOnly) {
+      if (!(file instanceof File) || file.size === 0) throw new Error("A video file is required.");
+      if (file.size > 200 * 1024 * 1024) throw new Error("Video files must be 200 MB or smaller.");
+      mimeType = file.type.split(";")[0].toLowerCase();
+      if (!supported.has(mimeType)) throw new Error("Use MP4, WebM, MOV, MPEG, AVI, WMV or 3GPP video.");
+      fileName = file.name;
+      fileBytes = file.size;
+    } else {
+      const providedMime = cleanText(form.get("mimeType"), 80).split(";")[0].toLowerCase();
+      if (supported.has(providedMime)) mimeType = providedMime;
+    }
+    const targetRole = cleanText(form.get("targetRole"), 160) || "General interview";
+    const question = cleanText(form.get("question"), 4000);
+    const transcript = cleanText(form.get("transcript"), 80_000);
+    let input: Partial<VideoMetrics> = {};
+    try { input = JSON.parse(cleanText(form.get("metrics"), 20_000) || "{}") as Partial<VideoMetrics>; } catch { input = {}; }
+    const durationSeconds = Math.max(0.1, Math.min(60 * 60 * 3, Number(input.durationSeconds) || 0.1));
+    const signals = transcriptSignals(transcript, durationSeconds);
+    const metrics: VideoMetrics = {
+      durationSeconds,
+      width: Math.max(0, Math.round(Number(input.width) || 0)),
+      height: Math.max(0, Math.round(Number(input.height) || 0)),
+      fileBytes,
+      audioAvailable: Boolean(input.audioAvailable),
+      averageDbfs: numberOrNull(input.averageDbfs),
+      activeAudioRatio: numberOrNull(input.activeAudioRatio),
+      pauseCount: numberOrNull(input.pauseCount),
+      longestPauseSeconds: numberOrNull(input.longestPauseSeconds),
+      averageLuminance: numberOrNull(input.averageLuminance),
+      luminanceVariation: numberOrNull(input.luminanceVariation),
+      visualChangeRatio: numberOrNull(input.visualChangeRatio),
+      sampledFrames: Math.max(0, Math.round(Number(input.sampledFrames) || 0)),
+      transcriptWords: transcript ? signals.words : null,
+      wordsPerMinute: transcript ? signals.wordsPerMinute : null,
+      fillerPerHundredWords: transcript ? signals.fillerPerHundred : null,
+    };
+    let report: VideoReport;
+    const aiConfigured = Boolean(process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY);
+    if (aiConfigured && file instanceof File && !metricsOnly) {
+      try {
+        report = await analyseWholeVideo(file, targetRole, question, metrics);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Unknown Gemini error";
+        report = buildLocalVideoReport(metrics, transcript, targetRole, [`AI full-video review was unavailable: ${message}`]);
+      }
+    } else if (metricsOnly) {
+      report = buildLocalVideoReport(metrics, transcript, targetRole, ["Recording exceeded Vercel's 4.5 MB upload limit, so this report reflects full local media signals and any captured transcript."]);
+    } else {
+      report = buildLocalVideoReport(metrics, transcript, targetRole, ["GEMINI_API_KEY is not configured. The video was not sent to an AI provider and no visual/content understanding is claimed."]);
+    }
+    const id = randomUUID();
+    await db.insert(videoAnalyses).values({ id, ownerKey: identity.ownerKey, userId: identity.userId, targetRole, question, fileName, mimeType, provider: report.provider, metrics, report, transcript });
+    return Response.json({ id, metrics, report, aiConfigured });
+  } catch (error) {
+    return errorResponse(error, "The video could not be analysed.");
+  }
+}
