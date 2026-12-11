@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { account, loginEvents, mockSessions, profiles, scans, session, user, videoAnalyses } from "@/db/schema";
+import { account, emailOtpLogs, loginEvents, mockSessions, profiles, scans, session, user, videoAnalyses } from "@/db/schema";
 
 function configuredAdminEmails(): Set<string> {
   const raw = process.env.ADMIN_EMAILS ?? "";
@@ -40,7 +40,7 @@ export async function recordLoginEvent(userId: string, ipAddress?: string | null
       userId,
       name: accountUser.name,
       email: accountUser.email,
-      provider: linkedAccount[0]?.providerId ?? "credential",
+      provider: linkedAccount[0]?.providerId ?? "email-otp",
       ipAddress: ipAddress ?? null,
       userAgent: userAgent ?? null,
     });
@@ -86,12 +86,24 @@ export interface AdminLoginRow {
   userAgent: string;
 }
 
+export interface AdminOtpLog {
+  id: string;
+  email: string;
+  purpose: string;
+  status: string;
+  deliveryProvider: string;
+  errorMessage: string;
+  createdAt: string;
+  verifiedAt: string | null;
+}
+
 export async function getAdminOverview() {
-  const [users, accounts, sessions, events, profileRows, scanRows, mockRows, videoRows] = await Promise.all([
+  const [users, accounts, sessions, events, otpRows, profileRows, scanRows, mockRows, videoRows] = await Promise.all([
     db.select().from(user).orderBy(desc(user.createdAt)),
     db.select({ userId: account.userId, providerId: account.providerId }).from(account),
     db.select().from(session).orderBy(desc(session.createdAt)),
     db.select().from(loginEvents).orderBy(desc(loginEvents.loggedInAt)),
+    db.select().from(emailOtpLogs).orderBy(desc(emailOtpLogs.createdAt)).limit(100),
     db.select({ ownerKey: profiles.ownerKey, userId: profiles.userId, targetRole: profiles.targetRole }).from(profiles),
     db.select({ userId: scans.userId, ownerKey: scans.ownerKey }).from(scans),
     db.select({ userId: mockSessions.userId, ownerKey: mockSessions.ownerKey }).from(mockSessions),
@@ -146,7 +158,7 @@ export async function getAdminOverview() {
 
   const userMap = new Map<string, AdminUserSummary>();
   const userSummaries: AdminUserSummary[] = users.map((u) => {
-    const providers = Array.from(providersByUser.get(u.id) ?? ["credential"]);
+    const providers = Array.from(providersByUser.get(u.id) ?? ["email-otp"]);
     const userEvents = eventsByUser.get(u.id) ?? [];
     const userSessions = sessionsByUser.get(u.id) ?? [];
     const timestamps = [
@@ -258,10 +270,21 @@ export async function getAdminOverview() {
 
   timeline.sort((a, b) => new Date(b.loggedInAt).getTime() - new Date(a.loggedInAt).getTime());
 
+  const otpLogs: AdminOtpLog[] = otpRows.map((row) => ({
+    id: row.id,
+    email: row.email,
+    purpose: row.purpose,
+    status: row.status,
+    deliveryProvider: row.deliveryProvider,
+    errorMessage: row.errorMessage ?? "",
+    createdAt: row.createdAt.toISOString(),
+    verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
+  }));
+
   return {
     storage: {
       database: "Neon PostgreSQL",
-      tables: ["user", "session", "account", "login_events", "profiles", "scans", "mock_sessions", "video_analyses"],
+      tables: ["user", "session", "account", "verification", "login_events", "email_otp_logs", "profiles", "scans", "mock_sessions", "video_analyses"],
     },
     stats: {
       totalUsers: userSummaries.length,
@@ -271,6 +294,7 @@ export async function getAdminOverview() {
     },
     users: userSummaries,
     logins: timeline,
+    otpLogs,
   };
 }
 

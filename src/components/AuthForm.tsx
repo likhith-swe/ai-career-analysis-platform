@@ -3,31 +3,98 @@
 import { FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUpRight } from "lucide-react";
+import { ArrowRight, ArrowUpRight, KeyRound, Mail, RefreshCw } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import type { SocialProviderId, SocialProviderStatus } from "@/lib/better-auth";
+import type { EmailDeliveryStatus } from "@/lib/mailer";
 
 export function AuthForm({
   mode,
   providers,
+  emailDelivery,
   initialError = "",
 }: {
   mode: "signin" | "signup";
   providers: SocialProviderStatus[];
+  emailDelivery: EmailDeliveryStatus;
   initialError?: string;
 }) {
   const router = useRouter();
+  const [authMethod, setAuthMethod] = useState<"otp" | "password">("otp");
+  const [otpStage, setOtpStage] = useState<"request" | "verify">("request");
+  const [otpPurpose, setOtpPurpose] = useState<"sign-in" | "email-verification">("sign-in");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [otpCode, setOtpCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [oauthBusy, setOauthBusy] = useState<SocialProviderId | null>(null);
+  const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState(initialError);
 
-  async function submit(event: FormEvent) {
+  async function requestOtp(purpose: "sign-in" | "email-verification") {
+    const normalizedEmail = email.trim().toLowerCase();
+    const res = await authClient.emailOtp.sendVerificationOtp({
+      email: normalizedEmail,
+      type: purpose,
+    });
+    if (res.error) {
+      throw new Error(res.error.message ?? "Could not send verification OTP.");
+    }
+    setOtpPurpose(purpose);
+    setOtpStage("verify");
+    setOtpCode("");
+    setStatusMessage(`A 6-digit verification OTP has been sent to ${normalizedEmail}. Enter it below to unlock access.`);
+  }
+
+  async function submitOtpFlow(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError("");
+    setStatusMessage("");
+    try {
+      const normalizedEmail = email.trim().toLowerCase();
+      if (otpStage === "request") {
+        await requestOtp("sign-in");
+      } else {
+        const cleanOtp = otpCode.trim();
+        if (cleanOtp.length < 6) {
+          throw new Error("Enter the 6-digit verification OTP sent to your email.");
+        }
+        if (otpPurpose === "email-verification") {
+          const verified = await authClient.emailOtp.verifyEmail({
+            email: normalizedEmail,
+            otp: cleanOtp,
+          });
+          if (verified.error) {
+            throw new Error(verified.error.message ?? "Invalid or expired OTP code.");
+          }
+        } else {
+          const signedIn = await authClient.signIn.emailOtp({
+            email: normalizedEmail,
+            otp: cleanOtp,
+            ...(name.trim().length >= 2 ? { name: name.trim() } : {}),
+          });
+          if (signedIn.error) {
+            throw new Error(signedIn.error.message ?? "Invalid or expired OTP code.");
+          }
+        }
+        router.push("/history");
+        router.refresh();
+        return;
+      }
+    } catch (authError) {
+      setError(authError instanceof Error ? authError.message : "Email OTP verification failed.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitPasswordFlow(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    setStatusMessage("");
     try {
       const normalizedEmail = email.trim().toLowerCase();
       if (mode === "signup") {
@@ -37,14 +104,32 @@ export function AuthForm({
           password,
           callbackURL: "/history",
         });
-        if (result.error) throw new Error(result.error.message ?? "Could not create account.");
-      } else {
-        const result = await authClient.signIn.email({
-          email: normalizedEmail,
-          password,
-          callbackURL: "/history",
-        });
-        if (result.error) throw new Error(result.error.message ?? "Invalid email or password.");
+        if (result.error) {
+          throw new Error(result.error.message ?? "Could not create account.");
+        }
+        setAuthMethod("otp");
+        setOtpPurpose("email-verification");
+        setOtpStage("verify");
+        setOtpCode("");
+        setStatusMessage(`Account created for ${normalizedEmail}. Verify the 6-digit OTP sent to your email before signing in.`);
+        setBusy(false);
+        return;
+      }
+
+      const result = await authClient.signIn.email({
+        email: normalizedEmail,
+        password,
+        callbackURL: "/history",
+      });
+      if (result.error) {
+        const msg = result.error.message ?? "Invalid email or password.";
+        if (msg.toLowerCase().includes("verif")) {
+          setAuthMethod("otp");
+          await requestOtp("email-verification");
+          setBusy(false);
+          return;
+        }
+        throw new Error(msg);
       }
       router.push("/history");
       router.refresh();
@@ -109,14 +194,14 @@ export function AuthForm({
         </h1>
         <p className="page-copy" style={{ marginTop: 35 }}>
           {signup
-            ? "One account holds your ATS reports, selected skills, saved Unstop roles, interview answers and video reports. Existing guest work is claimed into the account on first entry."
-            : "Sign in with email or a connected OAuth provider to reopen your reports and continue an in-progress mock. Your current guest work will be merged into this account."}
+            ? "Accounts verify via a 6-digit email OTP before access is granted and stored in PostgreSQL. Your ATS reports, skills, fresher roles, and mock interviews persist under your profile."
+            : "Sign in with a verified 6-digit email OTP, password, or connected OAuth provider to reopen your reports and fresher role matches."}
         </p>
         <div style={{ marginTop: 38 }}>
           {[
             ["01", "Score history with quoted evidence"],
-            ["02", "Live roles ranked by your skill graph"],
-            ["03", "Comparable interview and video rehearsals"],
+            ["02", "Fresher roles ranked by your skill graph"],
+            ["03", "Email OTP verified access & PostgreSQL file"],
           ].map(([number, text]) => (
             <div key={number} style={{ display: "flex", gap: 20, borderTop: "1px solid var(--line)", padding: "16px 0" }}>
               <span className="micro" style={{ color: "var(--orange)" }}>
@@ -129,12 +214,12 @@ export function AuthForm({
       </section>
 
       <section style={{ borderTop: "1px solid var(--ink)", paddingTop: 26 }}>
-        <span className="section-label">{signup ? "Create account" : "Sign in"}</span>
-        <h2 style={{ fontSize: 32, letterSpacing: "-.04em", margin: "20px 0 28px" }}>
-          {signup ? "Your career file, not another dashboard." : "Welcome back to the lab."}
+        <span className="section-label">{signup ? "Create verified account" : "Sign in"}</span>
+        <h2 style={{ fontSize: 32, letterSpacing: "-.04em", margin: "20px 0 24px" }}>
+          {signup ? "Verify your email, unlock your file." : "Welcome back to the lab."}
         </h2>
 
-        <div style={{ marginBottom: 24 }}>
+        <div style={{ marginBottom: 22 }}>
           <span className="field-label" style={{ marginBottom: 10 }}>
             Continue with provider
           </span>
@@ -172,79 +257,233 @@ export function AuthForm({
           )}
         </div>
 
-        <div style={{ display: "flex", alignItems: "center", gap: 14, margin: "22px 0" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 14, margin: "20px 0" }}>
           <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
-          <span className="micro">Or with email</span>
+          <span className="micro">Mail OTP / Password</span>
           <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
         </div>
 
-        <form onSubmit={submit}>
-          {signup && (
+        <div className="tab-row" style={{ marginBottom: 18 }}>
+          <button
+            type="button"
+            className={`tab ${authMethod === "otp" ? "active" : ""}`}
+            onClick={() => {
+              setAuthMethod("otp");
+              setError("");
+            }}
+          >
+            <Mail size={12} style={{ display: "inline", marginRight: 6 }} />
+            Email OTP
+          </button>
+          <button
+            type="button"
+            className={`tab ${authMethod === "password" ? "active" : ""}`}
+            onClick={() => {
+              setAuthMethod("password");
+              setOtpStage("request");
+              setError("");
+              setStatusMessage("");
+            }}
+          >
+            <KeyRound size={12} style={{ display: "inline", marginRight: 6 }} />
+            Password + OTP
+          </button>
+        </div>
+
+        <p className={`notice ${emailDelivery.configured ? "success" : ""}`} style={{ marginBottom: 18 }}>
+          {emailDelivery.configured
+            ? `Email OTP delivery connected (${emailDelivery.label}). Only verified OTP logins unlock access and save to PostgreSQL.`
+            : "Email OTP delivery needs RESEND_API_KEY or SMTP_USER + SMTP_PASS (Gmail App Password) on the server before real OTP emails can be sent."}
+        </p>
+
+        {authMethod === "otp" ? (
+          <form onSubmit={submitOtpFlow}>
+            {signup && otpStage === "request" && (
+              <div className="field">
+                <label className="field-label" htmlFor="otp-name">
+                  Name
+                </label>
+                <input
+                  id="otp-name"
+                  className="input"
+                  required
+                  minLength={2}
+                  autoComplete="name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Your name"
+                />
+              </div>
+            )}
             <div className="field">
-              <label className="field-label" htmlFor="name">
-                Name
+              <label className="field-label" htmlFor="otp-email">
+                Email
               </label>
               <input
-                id="name"
+                id="otp-email"
                 className="input"
                 required
-                minLength={2}
-                autoComplete="name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Your name"
+                type="email"
+                autoComplete="email"
+                readOnly={otpStage === "verify"}
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
               />
             </div>
-          )}
-          <div className="field">
-            <label className="field-label" htmlFor="email">
-              Email
-            </label>
-            <input
-              id="email"
-              className="input"
-              required
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-            />
-          </div>
-          <div className="field">
-            <label className="field-label" htmlFor="password">
-              Password{signup && <span>8+ characters</span>}
-            </label>
-            <input
-              id="password"
-              className="input"
-              required
-              minLength={8}
-              type="password"
-              autoComplete={signup ? "new-password" : "current-password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="••••••••"
-            />
-          </div>
-          {error && (
-            <p className="notice error" role="alert">
-              {error}
-            </p>
-          )}
-          <button className="btn btn-dark" style={{ width: "100%", marginTop: 18 }} disabled={busy || oauthBusy !== null}>
-            {busy ? "Opening your file…" : signup ? "Create account" : "Sign in"}
-            <ArrowRight size={16} />
-          </button>
-        </form>
+
+            {otpStage === "verify" && (
+              <div className="field">
+                <label className="field-label" htmlFor="otp-code">
+                  <span>6-digit Email OTP</span>
+                  <span>Expires in 5m</span>
+                </label>
+                <input
+                  id="otp-code"
+                  className="input"
+                  required
+                  inputMode="numeric"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  autoComplete="one-time-code"
+                  value={otpCode}
+                  onChange={(event) => setOtpCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="123456"
+                  style={{ letterSpacing: "0.28em", fontFamily: "IBM Plex Mono, monospace", fontSize: 22 }}
+                />
+              </div>
+            )}
+
+            {statusMessage && (
+              <p className="notice success" role="status">
+                {statusMessage}
+              </p>
+            )}
+            {error && (
+              <p className="notice error" role="alert">
+                {error}
+              </p>
+            )}
+
+            <button className="btn btn-dark" style={{ width: "100%", marginTop: 14 }} disabled={busy || oauthBusy !== null}>
+              {busy
+                ? otpStage === "request"
+                  ? "Sending OTP…"
+                  : "Verifying OTP…"
+                : otpStage === "request"
+                  ? "Send 6-digit OTP"
+                  : "Verify OTP & grant access"}
+              <ArrowRight size={16} />
+            </button>
+
+            {otpStage === "verify" && (
+              <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+                <button
+                  type="button"
+                  className="btn btn-small"
+                  style={{ flex: 1 }}
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setError("");
+                    try {
+                      await requestOtp(otpPurpose);
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : "Could not resend OTP.");
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  <RefreshCw size={12} /> Resend OTP
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-small btn-quiet"
+                  style={{ flex: 1 }}
+                  disabled={busy}
+                  onClick={() => {
+                    setOtpStage("request");
+                    setOtpCode("");
+                    setStatusMessage("");
+                    setError("");
+                  }}
+                >
+                  Use different email
+                </button>
+              </div>
+            )}
+          </form>
+        ) : (
+          <form onSubmit={submitPasswordFlow}>
+            {signup && (
+              <div className="field">
+                <label className="field-label" htmlFor="name">
+                  Name
+                </label>
+                <input
+                  id="name"
+                  className="input"
+                  required
+                  minLength={2}
+                  autoComplete="name"
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                  placeholder="Your name"
+                />
+              </div>
+            )}
+            <div className="field">
+              <label className="field-label" htmlFor="email">
+                Email
+              </label>
+              <input
+                id="email"
+                className="input"
+                required
+                type="email"
+                autoComplete="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="you@example.com"
+              />
+            </div>
+            <div className="field">
+              <label className="field-label" htmlFor="password">
+                Password{signup && <span>8+ characters</span>}
+              </label>
+              <input
+                id="password"
+                className="input"
+                required
+                minLength={8}
+                type="password"
+                autoComplete={signup ? "new-password" : "current-password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                placeholder="••••••••"
+              />
+            </div>
+            {error && (
+              <p className="notice error" role="alert">
+                {error}
+              </p>
+            )}
+            <button className="btn btn-dark" style={{ width: "100%", marginTop: 18 }} disabled={busy || oauthBusy !== null}>
+              {busy ? "Processing…" : signup ? "Create account & send OTP" : "Sign in"}
+              <ArrowRight size={16} />
+            </button>
+          </form>
+        )}
+
         <p className="prose-line" style={{ marginTop: 25 }}>
-          {signup ? "Already have a file?" : "New to ATS·LAB?"}{" "}
+          {signup ? "Already verified?" : "New to ATS·LAB?"}{" "}
           <Link href={signup ? "/signin" : "/signup"} style={{ color: "var(--orange)", borderBottom: "1px solid" }}>
-            {signup ? "Sign in" : "Create an account"}
+            {signup ? "Sign in with OTP" : "Create & verify account"}
           </Link>
         </p>
         <p className="micro" style={{ marginTop: 25 }}>
-          Passwords use salted scrypt hashing via Better Auth. OAuth providers and HTTP-only sessions are persisted in PostgreSQL.
+          OTPs are stored hashed in PostgreSQL (5-minute expiry, max 5 attempts). Access and session cookies are granted only after OTP verification succeeds.
         </p>
       </section>
       <style>{`@media(max-width:800px){.site-main>.page-pad:has(form){grid-template-columns:1fr!important}}`}</style>

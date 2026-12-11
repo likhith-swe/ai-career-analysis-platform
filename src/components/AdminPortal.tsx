@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Database, Download, Loader2, Lock, RefreshCw, ShieldAlert, ShieldCheck, UserCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
-import type { AdminLoginRow, AdminUserSummary } from "@/lib/admin";
+import type { AdminLoginRow, AdminOtpLog, AdminUserSummary } from "@/lib/admin";
 
 interface AdminOverviewResponse {
   storage: { database: string; tables: string[] };
@@ -16,6 +16,7 @@ interface AdminOverviewResponse {
   };
   users: AdminUserSummary[];
   logins: AdminLoginRow[];
+  otpLogs?: AdminOtpLog[];
 }
 
 export function AdminPortal() {
@@ -305,6 +306,7 @@ export function AdminPortal() {
                   <tr style={{ borderBottom: "1px solid var(--ink)" }}>
                     <th style={{ padding: "12px 10px 12px 0" }}>Name &amp; Email</th>
                     <th style={{ padding: 10 }}>Role</th>
+                    <th style={{ padding: 10 }}>Verified</th>
                     <th style={{ padding: 10 }}>Providers</th>
                     <th style={{ padding: 10 }}>Target Role</th>
                     <th style={{ padding: 10 }}>Scans / Mocks / Video</th>
@@ -323,6 +325,11 @@ export function AdminPortal() {
                       <td style={{ padding: 10 }}>
                         <span className="micro" style={{ color: item.isAdmin ? "var(--orange)" : "var(--ink)", fontWeight: 700 }}>
                           {item.isAdmin ? "ADMIN" : "USER"}
+                        </span>
+                      </td>
+                      <td style={{ padding: 10 }}>
+                        <span className="micro" style={{ color: item.emailVerified ? "var(--green)" : "var(--amber)" }}>
+                          {item.emailVerified ? "OTP Verified" : "Pending"}
                         </span>
                       </td>
                       <td style={{ padding: 10 }}>{item.providers.join(", ")}</td>
@@ -351,7 +358,7 @@ export function AdminPortal() {
             </div>
           </section>
 
-          <section>
+          <section style={{ marginBottom: 48 }}>
             <span className="section-label">02 · Login activity till date ({filteredLogins.length})</span>
             <div style={{ overflowX: "auto", marginTop: 14 }}>
               <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
@@ -388,6 +395,60 @@ export function AdminPortal() {
                 </tbody>
               </table>
             </div>
+          </section>
+
+          <section>
+            <span className="section-label">03 · Email OTP audit log ({data.otpLogs?.length ?? 0})</span>
+            {data.otpLogs && data.otpLogs.length > 0 ? (
+              <div style={{ overflowX: "auto", marginTop: 14 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                  <thead>
+                    <tr style={{ borderBottom: "1px solid var(--ink)" }}>
+                      <th style={{ padding: "12px 10px 12px 0" }}>Sent At</th>
+                      <th style={{ padding: 10 }}>Email</th>
+                      <th style={{ padding: 10 }}>Purpose</th>
+                      <th style={{ padding: 10 }}>Status</th>
+                      <th style={{ padding: 10 }}>Delivery</th>
+                      <th style={{ padding: "10px 0 10px 10px" }}>Verified At / Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.otpLogs.map((otp) => (
+                      <tr key={otp.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                        <td style={{ padding: "12px 10px 12px 0", whiteSpace: "nowrap" }}>
+                          {new Date(otp.createdAt).toLocaleString()}
+                        </td>
+                        <td style={{ padding: 10 }}>{otp.email}</td>
+                        <td style={{ padding: 10 }}>{otp.purpose}</td>
+                        <td style={{ padding: 10 }}>
+                          <span
+                            className="micro"
+                            style={{
+                              color:
+                                otp.status === "verified"
+                                  ? "var(--green)"
+                                  : otp.status === "failed"
+                                    ? "var(--red)"
+                                    : "var(--orange)",
+                            }}
+                          >
+                            {otp.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td style={{ padding: 10 }}>{otp.deliveryProvider}</td>
+                        <td style={{ padding: "12px 0 12px 10px" }}>
+                          {otp.verifiedAt ? new Date(otp.verifiedAt).toLocaleString() : otp.errorMessage || "Awaiting code"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="prose-line" style={{ marginTop: 14 }}>
+                No Email OTP events recorded yet. OTP verification logs are persisted in PostgreSQL (`email_otp_logs`).
+              </p>
+            )}
           </section>
         </div>
       )}

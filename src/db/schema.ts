@@ -87,3 +87,14 @@ export const loginEvents = pgTable("login_events", {
   userAgent: text("user_agent"),
   loggedInAt: timestamp("logged_in_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const emailOtpLogs = pgTable("email_otp_logs", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull(),
+  purpose: text("purpose").notNull(),
+  status: text("status").notNull(),
+  deliveryProvider: text("delivery_provider").notNull(),
+  errorMessage: text("error_message"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  verifiedAt: timestamp("verified_at", { withTimezone: true }),
+});

@@ -1,10 +1,13 @@
 import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { emailOTP } from "better-auth/plugins";
 import { cookies } from "next/headers";
 import { db } from "@/db";
 import { authSchema } from "@/db/auth-schema";
 import { recordLoginEvent } from "./admin";
+import { markOtpLogVerified, sendVerificationOtpEmail } from "./mailer";
 import {
   claimGuestDataForId,
   extractCookieValue,
@@ -96,10 +99,16 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 8,
+    requireEmailVerification: true,
     password: {
       hash: hashBetterAuthPassword,
       verify: verifyLegacyOrBetterAuthPassword,
     },
+  },
+  emailVerification: {
+    sendOnSignUp: true,
+    sendOnSignIn: true,
+    autoSignInAfterVerification: true,
   },
   socialProviders: buildSocialProviders(),
   session: {
@@ -129,5 +138,29 @@ export const auth = betterAuth({
       },
     },
   },
-  plugins: [nextCookies()],
+  hooks: {
+    after: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/sign-in/email-otp" || ctx.path === "/email-otp/verify-email") {
+        const body = ctx.body as { email?: string } | undefined;
+        const email = body?.email;
+        if (email && ctx.context.returned && !(ctx.context.returned instanceof Error)) {
+          await markOtpLogVerified(email);
+        }
+      }
+    }),
+  },
+  plugins: [
+    emailOTP({
+      otpLength: 6,
+      expiresIn: 300,
+      allowedAttempts: 5,
+      storeOTP: "hashed",
+      sendVerificationOnSignUp: true,
+      overrideDefaultEmailVerification: true,
+      sendVerificationOTP: async ({ email, otp, type }) => {
+        await sendVerificationOtpEmail({ email, otp, type });
+      },
+    }),
+    nextCookies(),
+  ],
 });

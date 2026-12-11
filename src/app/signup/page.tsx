@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AuthForm } from "@/components/AuthForm";
 import { getSocialProviderStatuses } from "@/lib/better-auth";
+import { getEmailDeliveryStatus } from "@/lib/mailer";
 
 export const metadata: Metadata = { title: "Create account" };
 export const dynamic = "force-dynamic";
@@ -11,5 +12,12 @@ export default async function SignUpPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const params = await searchParams;
-  return <AuthForm mode="signup" providers={getSocialProviderStatuses()} initialError={params.error ?? ""} />;
+  return (
+    <AuthForm
+      mode="signup"
+      providers={getSocialProviderStatuses()}
+      emailDelivery={getEmailDeliveryStatus()}
+      initialError={params.error ?? ""}
+    />
+  );
 }
