@@ -1,4 +1,4 @@
-import { betterAuth, type BetterAuthOptions } from "better-auth";
+import { APIError, betterAuth, type BetterAuthOptions } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
@@ -7,7 +7,7 @@ import { cookies } from "next/headers";
 import { db } from "@/db";
 import { authSchema } from "@/db/auth-schema";
 import { recordLoginEvent } from "./admin";
-import { markOtpLogVerified, sendVerificationOtpEmail } from "./mailer";
+import { getEmailDeliveryStatus, markOtpLogVerified, sendVerificationOtpEmail } from "./mailer";
 import {
   claimGuestDataForId,
   extractCookieValue,
@@ -139,6 +139,14 @@ export const auth = betterAuth({
     },
   },
   hooks: {
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.path === "/email-otp/send-verification-otp" && !getEmailDeliveryStatus().configured) {
+        throw new APIError("SERVICE_UNAVAILABLE", {
+          message:
+            "Email OTP delivery is not configured yet. Add RESEND_API_KEY or SMTP_USER + SMTP_PASS (Gmail App Password) on the server.",
+        });
+      }
+    }),
     after: createAuthMiddleware(async (ctx) => {
       if (ctx.path === "/sign-in/email-otp" || ctx.path === "/email-otp/verify-email") {
         const body = ctx.body as { email?: string } | undefined;
