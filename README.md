@@ -1,6 +1,6 @@
 <div align="center">
 
-<a href="https://ai-career-analysis-platform.vercel.app">
+<a href="https://ats.nexvra.in">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://capsule-render.vercel.app/api?type=cylinder&color=0:070A0F,45:111B27,100:3A1B15&height=340&section=header&text=AI%20CAREER%20ANALYSIS&fontSize=50&fontColor=F5F1E8&fontAlign=50&fontAlignY=42&desc=Past%20the%20machine%20that%20reads%20your%20resume.&descSize=20&descAlign=50&descAlignY=64&animation=fadeIn&stroke=FF5C35&strokeWidth=2">
     <source media="(prefers-color-scheme: light)" srcset="https://capsule-render.vercel.app/api?type=cylinder&color=0:F7F3EA,55:DDE8E2,100:FFD7C8&height=340&section=header&text=AI%20CAREER%20ANALYSIS&fontSize=50&fontColor=15191D&fontAlign=50&fontAlignY=42&desc=Past%20the%20machine%20that%20reads%20your%20resume.&descSize=20&descAlign=50&descAlignY=64&animation=fadeIn&stroke=E8431B&strokeWidth=2">
@@ -16,7 +16,8 @@
 
 <img src="https://readme-typing-svg.demolab.com?font=IBM+Plex+Mono&weight=500&size=18&duration=2400&pause=700&color=FF5C35&center=true&vCenter=true&multiline=true&repeat=true&width=900&height=76&lines=Parse+the+resume.%3BRead+the+evidence.%3BRehearse+the+next+move." alt="Parse the resume. Read the evidence. Rehearse the next move.">
 
-<a href="https://ai-career-analysis-platform.vercel.app"><img src="https://img.shields.io/badge/OPEN_LIVE_APP-FF5C35?style=for-the-badge&labelColor=11151D" alt="Open live app"></a>
+<a href="https://ats.nexvra.in"><img src="https://img.shields.io/badge/OPEN_LIVE_APP-FF5C35?style=for-the-badge&labelColor=11151D" alt="Open live app"></a>
+<a href="https://ats.nexvra.in/admin/login"><img src="https://img.shields.io/badge/ADMIN_LOGIN-11151D?style=for-the-badge&labelColor=11151D&color=394452" alt="Admin login"></a>
 <a href="#run-locally"><img src="https://img.shields.io/badge/RUN_LOCALLY-11151D?style=for-the-badge&labelColor=11151D&color=394452" alt="Run locally"></a>
 <a href="https://github.com/likhith-swe/ai-career-analysis-platform/issues/new"><img src="https://img.shields.io/badge/REPORT_AN_ISSUE-11151D?style=for-the-badge&labelColor=11151D&color=394452" alt="Report an issue"></a>
 
@@ -223,16 +224,16 @@ The resulting report includes average readiness, per-answer feedback, strengths,
 
 ## Video
 
-**A full-screen rehearsal studio with two honestly separated review paths.** Browser measurements and transcript analysis remain useful without an AI key; when Gemini is configured, the entire recording can be reviewed with role and question context.
+**A Meet-style live interview room with AI voice, live speech captions, and two honestly separated review paths.** The interviewer asks five role-tailored questions aloud (`Meera Iyer` or `Arjun Rao` via Gemini TTS, optional ElevenLabs, or browser speech), while browser measurements and speech-recognition captions run locally; when Gemini is configured, the entire recording is reviewed with per-question scores and a verbatim transcript.
 
 | Local signal path | Optional Gemini path |
 |---|---|
 | Duration and sampled-frame metadata | Resumable upload of the actual video to Google Gemini |
 | Average dBFS and active-audio ratio | Processing-state polling and transient-demand retries |
 | Low-audio pause count and longest pause | Structured JSON constrained by a response schema |
-| Average luminance and frame-change signals | Answer relevance, structure, specificity, communication, and role readiness |
-| Transcript word count and estimated words per minute | Timestamped observations and transcript excerpt |
-| Filler density, STAR markers, and numeric evidence | Strengths, flaws, specific actions, and evidence per dimension |
+| Average luminance and frame-change signals | Per-question reviews (`questionReviews`) + full transcript |
+| Transcript word count and estimated words per minute | Answer relevance, structure, specificity, clarity, and role readiness |
+| Filler density, STAR markers, and numeric evidence | Strengths, flaws, timestamped moments, and specific actions |
 
 ### Boundaries are part of the feature
 
@@ -264,7 +265,7 @@ flowchart TB
         ATS["Deterministic ATS engine"]
         MOCK["Question builder + answer grader"]
         LOCAL["Local video signal report"]
-        AUTH["Better Auth + OTP + CAPTCHA<br/>guest-data claim + admin allowlist"]
+        AUTH["Better Auth + OTP + Password + CAPTCHA<br/>server-enforced auth & admin gates"]
     end
 
     subgraph DATA["POSTGRESQL · DRIZZLE"]
@@ -274,8 +275,7 @@ flowchart TB
     subgraph EXTERNAL["EXPLICIT EXTERNAL SERVICES"]
         UNSTOP["Unstop public opportunities"]
         GEMINI["Gemini 2.5 Flash<br/>optional full-video review"]
-        MAIL["Resend or SMTP<br/>OTP + professor reports"]
-        SOCIAL["Optional OAuth providers"]
+        MAIL["Resend or Brevo SMTP<br/>OTP + professor reports"]
     end
 
     UI --> PAGES
@@ -294,7 +294,6 @@ flowchart TB
     GEMINI --> DB
     AUTH --> MAIL
     PAGES --> MAIL
-    AUTH --> SOCIAL
 ```
 
 ### Project map
@@ -303,20 +302,21 @@ flowchart TB
 ai-career-analysis-platform/
 ├── src/
 │   ├── app/
-│   │   ├── admin/             # operational telemetry portal
-│   │   ├── api/               # auth, scans, market, interviews, video, reports
+│   │   ├── admin/             # server-protected telemetry portal + /admin/login
+│   │   ├── api/               # auth, password, scans, market, interviews, video, reports
 │   │   ├── checker/           # resume + job-post workspace
 │   │   ├── history/           # persisted assessment history
 │   │   ├── interview/         # mock interview workspace
 │   │   ├── market/            # live roles and fit ranking
-│   │   ├── settings/          # profile and password settings
-│   │   ├── signin/ · signup/  # authentication flows
-│   │   ├── video/             # full-screen video review
+│   │   ├── settings/          # password & AI connector settings
+│   │   ├── signin/ · signup/  # Email OTP + Password authentication flows
+│   │   ├── video/             # Meet-style live AI video interview room
 │   │   └── page.tsx           # product method and rubric
-│   ├── components/            # focused product workspaces + motion scenes
+│   ├── components/
+│   │   └── analyzer/          # Lobby, LiveRoom, AnalyzingScreen, ReportView, useCameraMic
 │   ├── db/                    # connection, auth schema, domain schema
 │   └── lib/                   # deterministic engines and provider adapters
-├── public/                    # favicons and web manifest
+├── public/                    # favicon.svg, logo.svg, interviewer portraits, manifest
 ├── drizzle.config.ts
 └── package.json
 ```
@@ -461,25 +461,25 @@ npm run start
 ### Identity controls
 
 - Better Auth sessions with a 30-day expiry and cookie cache
-- Required email verification with six-digit OTPs
+- Required email verification with six-digit OTPs, plus Password login for registered accounts
 - OTPs expire after five minutes, allow five attempts, and are stored hashed
 - College-domain restriction enabled by default for `alliance.edu.in` and subdomains
 - Signed ten-minute math CAPTCHA locally; optional Cloudflare Turnstile
-- Optional account linking across five explicitly configured OAuth providers
-- Admin access controlled by an email allowlist
+- All workspaces and API endpoints require an authenticated session
+- Server-enforced `/admin` gate and dedicated `/admin/login` portal controlled by an admin allowlist
 
 </td>
 <td width="50%" valign="top">
 
 ### Data controls
 
-- Owner keys separate guest and authenticated records
-- Guest data can be claimed after a session is created
+- User-scoped records (`userId` and `ownerKey`) isolate each student's scans, mocks, and video reports
+- Real OTP verification status tracked via `email_otp_logs` (no fabricated verification flags)
 - User-linked records cascade on account deletion where defined
 - Secrets are server-side and provider configuration exposes status, not values
 - TLS verification uses Node's Mozilla root CAs for remote PostgreSQL
 - OTP and professor-report delivery outcomes are audited
-- Video reports store analysis and metadata, not uploaded video bytes
+- Video reports store analysis, metrics, and transcripts—not uploaded video bytes
 
 </td>
 </tr>
@@ -522,7 +522,8 @@ This document intentionally uses only GitHub-supported Markdown, HTML, Mermaid, 
 
 <a href="https://github.com/likhith-swe/ai-career-analysis-platform/issues">Issues</a> ·
 <a href="https://github.com/likhith-swe/ai-career-analysis-platform/pulls">Pull requests</a> ·
-<a href="https://ai-career-analysis-platform.vercel.app">Live application</a> ·
+<a href="https://ats.nexvra.in">Live application</a> ·
+<a href="https://ats.nexvra.in/admin/login">Admin login</a> ·
 <a href="#atslab">Back to top</a>
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:3A1B15,45:111B27,100:070A0F&height=150&section=footer&text=ATS%C2%B7LAB&fontSize=28&fontColor=F5F1E8&fontAlign=50&fontAlignY=48&desc=Evidence%20in.%20Direction%20out.&descSize=14&descAlign=50&descAlignY=70&animation=twinkling" width="100%" alt="ATS LAB — Evidence in. Direction out.">
