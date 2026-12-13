@@ -56,11 +56,17 @@ export interface AdminUserSummary {
   role: string;
   isAdmin: boolean;
   emailVerified: boolean;
+  otpVerified: boolean;
+  verificationLabel: string;
   providers: string[];
   targetRole: string;
   scansCount: number;
   mocksCount: number;
   videosCount: number;
+  latestResumeScore: number | null;
+  latestMockScore: number | null;
+  latestVideoScore: number | null;
+  latestSummary: string;
   loginCount: number;
   activeSessions: number;
   createdAt: string;
@@ -74,6 +80,8 @@ export interface AdminLoginRow {
   name: string;
   email: string;
   role: string;
+  verificationLabel: string;
+  otpVerified: boolean;
   provider: string;
   targetRole: string;
   loggedInAt: string;
@@ -82,6 +90,10 @@ export interface AdminLoginRow {
   scansCount: number;
   mocksCount: number;
   videosCount: number;
+  latestResumeScore: number | null;
+  latestMockScore: number | null;
+  latestVideoScore: number | null;
+  latestSummary: string;
   ipAddress: string;
   userAgent: string;
 }
@@ -164,6 +176,55 @@ export async function getAdminOverview() {
   const mockCounts = countByUser(mockRows);
   const videoCounts = countByUser(videoRows);
 
+  const verifiedOtpEmails = new Set<string>();
+  for (const row of otpRows) {
+    if (row.status === "verified" && row.email) {
+      verifiedOtpEmails.add(row.email.toLowerCase());
+    }
+  }
+
+  const resolveUid = (userId: string | null, ownerKey: string) =>
+    userId ?? (ownerKey.startsWith("user:") ? ownerKey.slice(5) : "");
+
+  const latestScanByUser = new Map<string, { score: number; summary: string; at: number }>();
+  for (const s of scanRows) {
+    const uid = resolveUid(s.userId, s.ownerKey);
+    if (uid && !latestScanByUser.has(uid)) {
+      latestScanByUser.set(uid, {
+        score: s.score,
+        summary: `Resume (${s.score}/100): ${s.fileName}`,
+        at: s.createdAt.getTime(),
+      });
+    }
+  }
+
+  const latestMockByUser = new Map<string, { score: number | null; summary: string; at: number }>();
+  for (const m of mockRows) {
+    const uid = resolveUid(m.userId, m.ownerKey);
+    if (uid && !latestMockByUser.has(uid)) {
+      const score = m.report?.readiness ?? null;
+      latestMockByUser.set(uid, {
+        score,
+        summary: m.report?.summary
+          ? `Mock (${score ?? "—"}/100): ${m.report.summary}`
+          : `Mock (${m.status})`,
+        at: m.createdAt.getTime(),
+      });
+    }
+  }
+
+  const latestVideoByUser = new Map<string, { score: number | null; summary: string; at: number }>();
+  for (const v of videoRows) {
+    const uid = resolveUid(v.userId, v.ownerKey);
+    if (uid && !latestVideoByUser.has(uid)) {
+      latestVideoByUser.set(uid, {
+        score: v.report.readiness,
+        summary: `Video (${v.report.readiness}/100): ${v.report.verdict} — ${v.report.summary}`,
+        at: v.createdAt.getTime(),
+      });
+    }
+  }
+
   const now = Date.now();
   const activeSessionCounts = new Map<string, number>();
   const sessionsByUser = new Map<string, typeof sessions>();
@@ -196,6 +257,21 @@ export async function getAdminOverview() {
     const lastLoginMs = Math.max(...timestamps);
     const loginCount = Math.max(userEvents.length, userSessions.length, 1);
     const isAdmin = u.role === "admin" || adminEmails.has(u.email.toLowerCase());
+    const otpVerified = verifiedOtpEmails.has(u.email.toLowerCase());
+    const verificationLabel = otpVerified
+      ? "OTP Verified"
+      : isAdmin && u.emailVerified
+        ? "Legacy Admin"
+        : "Not OTP Verified";
+
+    const latestScan = latestScanByUser.get(u.id);
+    const latestMock = latestMockByUser.get(u.id);
+    const latestVideo = latestVideoByUser.get(u.id);
+    const candidates = [latestVideo, latestMock, latestScan].filter(
+      (item): item is NonNullable<typeof item> => Boolean(item),
+    );
+    candidates.sort((a, b) => b.at - a.at);
+
     const summary: AdminUserSummary = {
       id: u.id,
       name: u.name,
@@ -203,11 +279,17 @@ export async function getAdminOverview() {
       role: isAdmin ? "admin" : u.role,
       isAdmin,
       emailVerified: u.emailVerified,
+      otpVerified,
+      verificationLabel,
       providers,
       targetRole: targetByUser.get(u.id) ?? "",
       scansCount: scanCounts.get(u.id) ?? 0,
       mocksCount: mockCounts.get(u.id) ?? 0,
       videosCount: videoCounts.get(u.id) ?? 0,
+      latestResumeScore: latestScan?.score ?? null,
+      latestMockScore: latestMock?.score ?? null,
+      latestVideoScore: latestVideo?.score ?? null,
+      latestSummary: candidates[0]?.summary ?? "",
       loginCount,
       activeSessions: activeSessionCounts.get(u.id) ?? 0,
       createdAt: u.createdAt.toISOString(),
@@ -229,9 +311,11 @@ export async function getAdminOverview() {
       id: ev.id,
       recordType: "Login Event",
       userId: ev.userId,
-      name: ev.name,
+      name: meta?.name || ev.name || ev.email,
       email: ev.email,
       role: meta?.role ?? "user",
+      verificationLabel: meta?.verificationLabel ?? "Not OTP Verified",
+      otpVerified: meta?.otpVerified ?? false,
       provider: ev.provider,
       targetRole: meta?.targetRole ?? "",
       loggedInAt: ev.loggedInAt.toISOString(),
@@ -240,6 +324,10 @@ export async function getAdminOverview() {
       scansCount: meta?.scansCount ?? 0,
       mocksCount: meta?.mocksCount ?? 0,
       videosCount: meta?.videosCount ?? 0,
+      latestResumeScore: meta?.latestResumeScore ?? null,
+      latestMockScore: meta?.latestMockScore ?? null,
+      latestVideoScore: meta?.latestVideoScore ?? null,
+      latestSummary: meta?.latestSummary ?? "",
       ipAddress: ev.ipAddress ?? "",
       userAgent: ev.userAgent ?? "",
     });
@@ -258,6 +346,8 @@ export async function getAdminOverview() {
       name: meta.name,
       email: meta.email,
       role: meta.role,
+      verificationLabel: meta.verificationLabel,
+      otpVerified: meta.otpVerified,
       provider: meta.providers[0] ?? "credential",
       targetRole: meta.targetRole,
       loggedInAt: sess.createdAt.toISOString(),
@@ -266,6 +356,10 @@ export async function getAdminOverview() {
       scansCount: meta.scansCount,
       mocksCount: meta.mocksCount,
       videosCount: meta.videosCount,
+      latestResumeScore: meta.latestResumeScore,
+      latestMockScore: meta.latestMockScore,
+      latestVideoScore: meta.latestVideoScore,
+      latestSummary: meta.latestSummary,
       ipAddress: sess.ipAddress ?? "",
       userAgent: sess.userAgent ?? "",
     });
@@ -281,6 +375,8 @@ export async function getAdminOverview() {
         name: u.name,
         email: u.email,
         role: u.role,
+        verificationLabel: u.verificationLabel,
+        otpVerified: u.otpVerified,
         provider: u.providers[0] ?? "credential",
         targetRole: u.targetRole,
         loggedInAt: u.lastLoginAt,
@@ -289,6 +385,10 @@ export async function getAdminOverview() {
         scansCount: u.scansCount,
         mocksCount: u.mocksCount,
         videosCount: u.videosCount,
+        latestResumeScore: u.latestResumeScore,
+        latestMockScore: u.latestMockScore,
+        latestVideoScore: u.latestVideoScore,
+        latestSummary: u.latestSummary,
         ipAddress: "",
         userAgent: "",
       });
@@ -412,6 +512,7 @@ export function buildLoginsCsv(rows: AdminLoginRow[]): string {
     "Name",
     "Email",
     "Role",
+    "Verification Status",
     "Provider",
     "Target Role",
     "Logged In At (UTC ISO)",
@@ -420,6 +521,10 @@ export function buildLoginsCsv(rows: AdminLoginRow[]): string {
     "Resume Scans",
     "Mock Interviews",
     "Video Reviews",
+    "Resume Score (/100)",
+    "Mock Score (/100)",
+    "Video Score (/100)",
+    "Latest Assessment Summary",
     "IP Address",
     "User Agent",
   ];
@@ -433,6 +538,7 @@ export function buildLoginsCsv(rows: AdminLoginRow[]): string {
         row.name,
         row.email,
         row.role,
+        row.verificationLabel,
         row.provider,
         row.targetRole,
         row.loggedInAt,
@@ -441,6 +547,10 @@ export function buildLoginsCsv(rows: AdminLoginRow[]): string {
         row.scansCount,
         row.mocksCount,
         row.videosCount,
+        row.latestResumeScore ?? "",
+        row.latestMockScore ?? "",
+        row.latestVideoScore ?? "",
+        row.latestSummary,
         row.ipAddress,
         row.userAgent,
       ]

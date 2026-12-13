@@ -316,6 +316,7 @@ export function AdminPortal() {
                     <th style={{ padding: 10 }}>Providers</th>
                     <th style={{ padding: 10 }}>Target Role</th>
                     <th style={{ padding: 10 }}>Scans / Mocks / Video</th>
+                    <th style={{ padding: 10 }}>Scores (R / M / V)</th>
                     <th style={{ padding: 10 }}>Logins</th>
                     <th style={{ padding: 10 }}>Last Login</th>
                     <th style={{ padding: "10px 0 10px 10px" }}>Access</th>
@@ -334,14 +335,27 @@ export function AdminPortal() {
                         </span>
                       </td>
                       <td style={{ padding: 10 }}>
-                        <span className="micro" style={{ color: item.emailVerified ? "var(--green)" : "var(--amber)" }}>
-                          {item.emailVerified ? "OTP Verified" : "Pending"}
+                        <span
+                          className="micro"
+                          style={{
+                            color: item.otpVerified
+                              ? "var(--green)"
+                              : item.verificationLabel === "Legacy Admin"
+                                ? "var(--ink)"
+                                : "var(--orange)",
+                            fontWeight: item.otpVerified ? 700 : 500,
+                          }}
+                        >
+                          {item.verificationLabel}
                         </span>
                       </td>
                       <td style={{ padding: 10 }}>{item.providers.join(", ")}</td>
                       <td style={{ padding: 10 }}>{item.targetRole || "—"}</td>
                       <td style={{ padding: 10 }}>
                         {item.scansCount} / {item.mocksCount} / {item.videosCount}
+                      </td>
+                      <td style={{ padding: 10, whiteSpace: "nowrap" }}>
+                        {item.latestResumeScore ?? "—"} / {item.latestMockScore ?? "—"} / {item.latestVideoScore ?? "—"}
                       </td>
                       <td style={{ padding: 10 }}>{item.loginCount}</td>
                       <td style={{ padding: 10 }}>
@@ -388,7 +402,7 @@ export function AdminPortal() {
                         <span className="micro">{row.recordType}</span>
                       </td>
                       <td style={{ padding: 10 }}>
-                        <strong>{row.name}</strong>
+                        <strong>{row.name || row.email}</strong>
                         <span className="micro" style={{ display: "block" }}>{row.email}</span>
                       </td>
                       <td style={{ padding: 10 }}>{row.provider}</td>
