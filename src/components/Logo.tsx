@@ -3,5 +3,5 @@ export function LogoMark() {
 }
 
 export function Brand() {
-  return <span className="brand"><span className="brand-name">ATS<i>·</i>LAB</span><span className="brand-tag">Reverse-engineered grading</span></span>;
+  return <span className="brand"><span className="brand-name">ATS<i>·</i>LAB</span></span>;
 }

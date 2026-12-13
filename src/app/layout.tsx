@@ -6,7 +6,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: "ATS·LAB — Evidence-first career instruments", template: "%s — ATS·LAB" },
-  description: "Reverse-engineered ATS grading, live Unstop role matching, deliberate mock interviews and measured video analysis.",
+  description: "Evidence-first ATS grading, live Unstop role matching, deliberate mock interviews and measured video analysis.",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },

@@ -264,7 +264,7 @@ export function AuthForm({
         </div>
       </section>
 
-      <section style={{ borderTop: "1px solid var(--ink)", paddingTop: 26 }}>
+      <section style={{ paddingTop: 26 }}>
         <span className="section-label">{admin ? "Administrator sign in" : signup ? "Create verified account" : "Sign in"}</span>
         <h2 style={{ fontSize: 32, letterSpacing: "-.04em", margin: "20px 0 24px" }}>
           {admin ? "Authenticate as administrator." : signup ? "Verify your email, unlock your file." : "Welcome back to the lab."}
