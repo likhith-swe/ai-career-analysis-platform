@@ -69,21 +69,23 @@ async function resolveGuestIdFromContext(context: { headers?: Headers | null } |
 
 export const auth = betterAuth({
   appName: "ATS·LAB",
-  baseURL: process.env.BETTER_AUTH_URL
-    ? process.env.BETTER_AUTH_URL
-    : {
-        allowedHosts: [
-          "ai-career-analysis-platform.vercel.app",
-          "ai-career-analysis-platform-*.vercel.app",
-          "localhost:3000",
-          "127.0.0.1:3000",
-        ],
-        fallback: "https://ai-career-analysis-platform.vercel.app",
-        protocol: "auto",
-      },
+  baseURL: {
+    allowedHosts: [
+      "ats.nexra.in",
+      "*.nexra.in",
+      "ai-career-analysis-platform.vercel.app",
+      "ai-career-analysis-platform-*.vercel.app",
+      "localhost:3000",
+      "127.0.0.1:3000",
+    ],
+    fallback: "https://ats.nexra.in",
+    protocol: "auto",
+  },
   trustedOrigins: [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    "https://ats.nexra.in",
+    "https://*.nexra.in",
     "https://ai-career-analysis-platform.vercel.app",
     "https://*.vercel.app",
   ],
