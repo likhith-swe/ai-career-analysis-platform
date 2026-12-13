@@ -3,21 +3,15 @@
 import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUpRight, KeyRound, Mail, RefreshCw, ShieldCheck } from "lucide-react";
+import { ArrowRight, KeyRound, Mail, RefreshCw, ShieldCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
-import type { SocialProviderId, SocialProviderStatus } from "@/lib/better-auth";
-import type { EmailDeliveryStatus } from "@/lib/mailer";
 
 export function AuthForm({
   mode,
-  providers,
-  emailDelivery,
   allowedDomains = ["alliance.edu.in"],
   initialError = "",
 }: {
   mode: "signin" | "signup";
-  providers: SocialProviderStatus[];
-  emailDelivery: EmailDeliveryStatus;
   allowedDomains?: string[];
   initialError?: string;
 }) {
@@ -33,7 +27,6 @@ export function AuthForm({
   const [captchaQuestion, setCaptchaQuestion] = useState("Loading challenge…");
   const [captchaAnswer, setCaptchaAnswer] = useState("");
   const [busy, setBusy] = useState(false);
-  const [oauthBusy, setOauthBusy] = useState<SocialProviderId | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState(initialError);
 
@@ -109,7 +102,7 @@ export function AuthForm({
             throw new Error(signedIn.error.message ?? "Invalid or expired OTP code.");
           }
         }
-        router.push("/history");
+        router.push("/");
         router.refresh();
         return;
       }
@@ -132,7 +125,7 @@ export function AuthForm({
           name: name.trim(),
           email: normalizedEmail,
           password,
-          callbackURL: "/history",
+          callbackURL: "/",
           fetchOptions: {
             headers: {
               "x-captcha-token": captchaToken,
@@ -156,7 +149,7 @@ export function AuthForm({
       const result = await authClient.signIn.email({
         email: normalizedEmail,
         password,
-        callbackURL: "/history",
+        callbackURL: "/",
       });
       if (result.error) {
         const msg = result.error.message ?? "Invalid email or password.";
@@ -168,7 +161,7 @@ export function AuthForm({
         }
         throw new Error(msg);
       }
-      router.push("/history");
+      router.push("/");
       router.refresh();
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Authentication failed.");
@@ -176,28 +169,7 @@ export function AuthForm({
     }
   }
 
-  async function signInWithProvider(provider: SocialProviderStatus) {
-    if (!provider.configured) {
-      setError(`${provider.label} OAuth is not configured yet. Add ${provider.idEnv} and ${provider.secretEnv} to your server environment.`);
-      return;
-    }
-    setOauthBusy(provider.id);
-    setError("");
-    try {
-      const result = await authClient.signIn.social({
-        provider: provider.id,
-        callbackURL: "/history",
-        errorCallbackURL: mode === "signup" ? "/signup" : "/signin",
-      });
-      if (result.error) throw new Error(result.error.message ?? `${provider.label} sign-in could not start.`);
-    } catch (authError) {
-      setError(authError instanceof Error ? authError.message : `${provider.label} sign-in failed.`);
-      setOauthBusy(null);
-    }
-  }
-
   const signup = mode === "signup";
-  const pendingProviders = providers.filter((item) => !item.configured);
 
   return (
     <div
@@ -232,7 +204,7 @@ export function AuthForm({
         <p className="page-copy" style={{ marginTop: 35 }}>
           {signup
             ? "Accounts verify via a 6-digit email OTP before access is granted and stored in PostgreSQL. Your ATS reports, skills, fresher roles, and mock interviews persist under your profile."
-            : "Sign in with a verified 6-digit email OTP, password, or connected OAuth provider to reopen your reports and fresher role matches."}
+            : "Sign in with your verified 6-digit college email OTP or password to reopen your reports and fresher role matches."}
         </p>
         <div style={{ marginTop: 38 }}>
           {[
@@ -255,50 +227,6 @@ export function AuthForm({
         <h2 style={{ fontSize: 32, letterSpacing: "-.04em", margin: "20px 0 24px" }}>
           {signup ? "Verify your email, unlock your file." : "Welcome back to the lab."}
         </h2>
-
-        <div style={{ marginBottom: 22 }}>
-          <span className="field-label" style={{ marginBottom: 10 }}>
-            Continue with provider
-          </span>
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 8 }}>
-            {providers.map((provider) => {
-              const isBusy = oauthBusy === provider.id;
-              return (
-                <button
-                  key={provider.id}
-                  type="button"
-                  className={`btn btn-small ${provider.configured ? "" : "btn-quiet"}`}
-                  style={{
-                    width: "100%",
-                    justifyContent: "space-between",
-                    opacity: provider.configured ? 1 : 0.65,
-                  }}
-                  disabled={busy || oauthBusy !== null}
-                  onClick={() => void signInWithProvider(provider)}
-                  title={
-                    provider.configured
-                      ? `Continue with ${provider.label}`
-                      : `Requires ${provider.idEnv} and ${provider.secretEnv}`
-                  }
-                >
-                  <span>{isBusy ? `Opening ${provider.label}…` : provider.label}</span>
-                  {provider.configured ? <ArrowUpRight size={12} /> : <span style={{ fontSize: 8 }}>Key needed</span>}
-                </button>
-              );
-            })}
-          </div>
-          {pendingProviders.length > 0 && (
-            <p className="micro" style={{ marginTop: 10 }}>
-              Pending OAuth env keys: {pendingProviders.map((item) => item.idEnv).join(", ")}.
-            </p>
-          )}
-        </div>
-
-        <div style={{ display: "flex", alignItems: "center", gap: 14, margin: "20px 0" }}>
-          <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
-          <span className="micro">Mail OTP / Password</span>
-          <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
-        </div>
 
         <div className="tab-row" style={{ marginBottom: 18 }}>
           <button
@@ -327,13 +255,8 @@ export function AuthForm({
           </button>
         </div>
 
-        <p className="notice" style={{ marginBottom: 14 }}>
+        <p className="notice" style={{ marginBottom: 18 }}>
           <strong>College access only:</strong> Use your Alliance University email ({allowedDomains.map((d) => `@${d}`).join(", ")} or subdomains such as <code>@ced.alliance.edu.in</code>).
-        </p>
-        <p className={`notice ${emailDelivery.configured ? "success" : ""}`} style={{ marginBottom: 18 }}>
-          {emailDelivery.configured
-            ? `Email OTP delivery connected (${emailDelivery.label}). Only verified OTP logins unlock access and save to PostgreSQL.`
-            : "Email OTP delivery needs SMTP_USER + SMTP_PASS (Outlook/Gmail) or RESEND_API_KEY on the server before real OTP emails can be sent."}
         </p>
 
         {authMethod === "otp" ? (
@@ -425,7 +348,7 @@ export function AuthForm({
               </p>
             )}
 
-            <button className="btn btn-dark" style={{ width: "100%", marginTop: 14 }} disabled={busy || oauthBusy !== null}>
+            <button className="btn btn-dark" style={{ width: "100%", marginTop: 14 }} disabled={busy}>
               {busy
                 ? otpStage === "request"
                   ? "Sending OTP…"
@@ -505,7 +428,7 @@ export function AuthForm({
                 autoComplete="email"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@example.com"
+                placeholder="student@ced.alliance.edu.in"
               />
             </div>
             <div className="field">
@@ -548,7 +471,7 @@ export function AuthForm({
                 {error}
               </p>
             )}
-            <button className="btn btn-dark" style={{ width: "100%", marginTop: 18 }} disabled={busy || oauthBusy !== null}>
+            <button className="btn btn-dark" style={{ width: "100%", marginTop: 18 }} disabled={busy}>
               {busy ? "Processing…" : signup ? "Create account & send OTP" : "Sign in"}
               <ArrowRight size={16} />
             </button>

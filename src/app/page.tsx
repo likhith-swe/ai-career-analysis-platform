@@ -1,7 +1,11 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { HeroField } from "@/components/HeroField";
+import { getIdentity } from "@/lib/auth";
 import { skills } from "@/lib/skills";
+
+export const dynamic = "force-dynamic";
 
 const rubric = [
   ["01", "Contactability", "Email, phone, LinkedIn URL and a city line, read from the document header.", "Any routing field missing—nothing for the recruiter to click.", "10"],
@@ -20,7 +24,11 @@ const procedure = [
   ["03", "Take the evidence to rehearsal", "Matched skills flow into your profile. Live Unstop fresher jobs and internships rank by fit, then a role-specific mock and video review turn the gaps into deliberate practice."],
 ];
 
-export default function HomePage() {
+export default async function HomePage() {
+  const identity = await getIdentity();
+  if (!identity.userId) {
+    redirect("/signin");
+  }
   return <>
     <section className="hero-stage page-pad">
       <HeroField />

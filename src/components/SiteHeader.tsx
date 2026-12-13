@@ -43,7 +43,7 @@ export function SiteHeader() {
         {links.map((link) => <Link key={link.href} href={link.href} className={`nav-link ${pathname === link.href ? "active" : ""}`}>{link.label}</Link>)}
         <span className="nav-divider" />
         {user ? <>
-          <Link href="/history" className={`nav-link ${pathname === "/history" ? "active" : ""}`}>{user.name.split(" ")[0]}&apos;s file</Link>
+          <Link href="/history" className={`nav-link ${pathname === "/history" ? "active" : ""}`}>{(user.name.trim() ? user.name.trim().split(" ")[0] : user.email.split("@")[0])}&apos;s file</Link>
           {user.isAdmin && <Link href="/admin" className={`nav-link ${pathname === "/admin" ? "active" : ""}`}>Admin</Link>}
           <button className="nav-link" style={{ background: "none", border: 0 }} onClick={signOut} disabled={busy}>Sign out</button>
         </> : <>

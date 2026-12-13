@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
 import { AuthForm } from "@/components/AuthForm";
-import { getSocialProviderStatuses } from "@/lib/better-auth";
-import { getEmailDeliveryStatus } from "@/lib/mailer";
 import { getAllowedEmailDomains } from "@/lib/security";
 
 export const metadata: Metadata = { title: "Create account" };
@@ -16,8 +14,6 @@ export default async function SignUpPage({
   return (
     <AuthForm
       mode="signup"
-      providers={getSocialProviderStatuses()}
-      emailDelivery={getEmailDeliveryStatus()}
       allowedDomains={getAllowedEmailDomains()}
       initialError={params.error ?? ""}
     />
