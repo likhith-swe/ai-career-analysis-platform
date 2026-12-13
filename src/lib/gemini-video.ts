@@ -1,4 +1,4 @@
-import type { VideoMetrics, VideoReport } from "./types";
+import type { QuestionMark, VideoMetrics, VideoReport } from "./types";
 import { resourcesFor } from "./skills";
 
 const videoReportSchema = {
@@ -20,6 +20,19 @@ const videoReportSchema = {
         required: ["name", "score", "finding", "evidence"],
       },
     },
+    questionReviews: {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          question: { type: "STRING" },
+          score: { type: "INTEGER", nullable: true },
+          feedback: { type: "STRING" },
+          improvement: { type: "STRING" },
+        },
+        required: ["question", "score", "feedback", "improvement"],
+      },
+    },
     strengths: { type: "ARRAY", items: { type: "STRING" } },
     flaws: { type: "ARRAY", items: { type: "STRING" } },
     actions: { type: "ARRAY", items: { type: "STRING" } },
@@ -35,8 +48,9 @@ const videoReportSchema = {
       },
     },
     transcriptExcerpt: { type: "STRING" },
+    fullTranscript: { type: "STRING" },
   },
-  required: ["readiness", "verdict", "summary", "dimensions", "strengths", "flaws", "actions", "timestamps", "transcriptExcerpt"],
+  required: ["readiness", "verdict", "summary", "dimensions", "questionReviews", "strengths", "flaws", "actions", "timestamps", "transcriptExcerpt", "fullTranscript"],
 };
 
 function parseJsonResponse(raw: string): Partial<VideoReport> {
@@ -72,7 +86,15 @@ async function generateWithRetry(url: string, init: RequestInit) {
   throw new Error("Gemini video review failed.");
 }
 
-export async function analyseWholeVideo(file: File, targetRole: string, question: string, metrics: VideoMetrics): Promise<VideoReport> {
+const clock = (seconds: number) => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+
+export async function analyseWholeVideo(
+  file: File,
+  targetRole: string,
+  marks: QuestionMark[],
+  fallbackQuestion: string,
+  metrics: VideoMetrics,
+): Promise<VideoReport> {
   const apiKey = process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY;
   if (!apiKey) throw new Error("No Gemini API key is configured.");
   const model = process.env.GEMINI_MODEL ?? "gemini-2.5-flash";
@@ -99,7 +121,7 @@ export async function analyseWholeVideo(file: File, targetRole: string, question
     duplex: "half",
   } as RequestInit & { duplex: "half" });
   await check(upload, "Gemini video upload");
-  const uploaded = await upload.json() as { file?: { name?: string; uri?: string; state?: string } };
+  const uploaded = (await upload.json()) as { file?: { name?: string; uri?: string; state?: string } };
   const fileName = uploaded.file?.name;
   const fileUri = uploaded.file?.uri;
   if (!fileName || !fileUri) throw new Error("Gemini returned no file reference.");
@@ -110,14 +132,27 @@ export async function analyseWholeVideo(file: File, targetRole: string, question
     await new Promise((resolve) => setTimeout(resolve, 4000));
     const status = await fetch(`https://generativelanguage.googleapis.com/v1beta/${fileName}`, { headers: { "x-goog-api-key": apiKey } });
     await check(status, "Gemini file status");
-    const payload = await status.json() as { state?: string };
+    const payload = (await status.json()) as { state?: string };
     state = payload.state ?? "PROCESSING";
   }
   if (state !== "ACTIVE") throw new Error("Gemini video processing timed out. The local signal report is still available.");
 
-  const prompt = `You are an exacting interview coach. Watch and listen to the ENTIRE attached video before judging it. Target role: ${targetRole}. Interview prompt: ${question || "General mock interview answer"}. Browser measured metadata: ${JSON.stringify(metrics)}.
-Return only valid JSON with this shape: {"readiness":number|null,"verdict":string,"summary":string,"dimensions":[{"name":string,"score":number|null,"finding":string,"evidence":string}],"strengths":string[],"flaws":string[],"actions":string[],"timestamps":[{"time":"MM:SS","observation":string}],"transcriptExcerpt":string}.
-Rules: readiness and every dimension score must be on a 0-100 integer scale (for example 85, never out of 10) when answer content is understandable; otherwise null. Assess answer relevance, structure, specificity, communication and role readiness. Every flaw must cite observable audio, transcript, or visual evidence and timestamps where possible. Do not infer emotion, identity, health, honesty, confidence, or personality from appearance. Do not invent eye-contact or body-language observations. Clearly distinguish facts from coaching judgement. Give 3-6 specific actions.`;
+  const agenda = marks.length
+    ? marks.map((mark) => `Q${mark.index + 1} (asked at ${clock(mark.startSeconds)}): ${mark.question}`).join("\n")
+    : `Q1: ${fallbackQuestion || "General mock interview answer"}`;
+
+  const prompt = `You are an exacting but encouraging interview coach reviewing a recorded mock interview. Watch and listen to the ENTIRE attached video before judging it. Target role: ${targetRole}.
+The AI interviewer asked these questions, at these times in the recording (the interviewer's voice may be faintly audible; judge only the CANDIDATE's words):
+${agenda}
+Browser measured metadata: ${JSON.stringify(metrics)}.
+Return only valid JSON with this shape: {"readiness":number|null,"verdict":string,"summary":string,"dimensions":[{"name":string,"score":number|null,"finding":string,"evidence":string}],"questionReviews":[{"question":string,"score":number|null,"feedback":string,"improvement":string}],"strengths":string[],"flaws":string[],"actions":string[],"timestamps":[{"time":"MM:SS","observation":string}],"transcriptExcerpt":string,"fullTranscript":string}.
+Rules:
+- Transcribe what the candidate actually said word for word into "fullTranscript", keeping filler words (um, uh, like) exactly as spoken, and prefix each answer with its question label such as "[Q1]".
+- Analyse every answer word by word for relevance, structure (situation, task, action, result), specificity, evidence/metrics, vocabulary, filler words, and clarity. Produce exactly one entry in "questionReviews" per question asked, in order.
+- readiness and every score must be a 0-100 integer (for example 85, never out of 10) when the answer content is understandable; otherwise null. Include dimensions for: Answer relevance, Structure, Specificity & evidence, Communication clarity, Role readiness.
+- "verdict" must clearly say whether the candidate is prepared for a real interview for this role (for example "Interview-ready", "Almost ready — tighten two answers", or "Not ready yet — rebuild your answers").
+- Every flaw must cite observable audio, transcript, or visual evidence and a timestamp where possible. Do not infer emotion, identity, health, honesty, confidence, or personality from appearance. Do not invent eye-contact or body-language observations. Clearly distinguish facts from coaching judgement. Give 3-6 specific actions.`;
+
   const generated = await generateWithRetry(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": apiKey, "Content-Type": "application/json" },
@@ -126,22 +161,32 @@ Rules: readiness and every dimension score must be on a 0-100 integer scale (for
       generationConfig: { responseMimeType: "application/json", responseSchema: videoReportSchema, temperature: 0.2 },
     }),
   });
-  const payload = await generated.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  const payload = (await generated.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
   const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? "").join("") ?? "";
   if (!text) throw new Error("Gemini returned an empty review.");
   const parsed = parseJsonResponse(text);
+  const score = (value: unknown) => (typeof value === "number" ? Math.max(0, Math.min(100, Math.round(value))) : null);
   return {
-    readiness: typeof parsed.readiness === "number" ? Math.max(0, Math.min(100, Math.round(parsed.readiness))) : null,
+    readiness: score(parsed.readiness),
     verdict: String(parsed.verdict ?? "AI review complete"),
     provider: "gemini",
     summary: String(parsed.summary ?? "The full video was reviewed by Gemini."),
-    dimensions: Array.isArray(parsed.dimensions) ? parsed.dimensions.slice(0, 8).map((item) => ({ name: String(item.name), score: typeof item.score === "number" ? Math.max(0, Math.min(100, Math.round(item.score))) : null, finding: String(item.finding), evidence: String(item.evidence) })) : [],
+    dimensions: Array.isArray(parsed.dimensions)
+      ? parsed.dimensions.slice(0, 8).map((item) => ({ name: String(item.name), score: score(item.score), finding: String(item.finding), evidence: String(item.evidence) }))
+      : [],
+    questionReviews: Array.isArray(parsed.questionReviews)
+      ? parsed.questionReviews.slice(0, 10).map((item) => ({ question: String(item.question), score: score(item.score), feedback: String(item.feedback), improvement: String(item.improvement) }))
+      : [],
     strengths: Array.isArray(parsed.strengths) ? parsed.strengths.map(String).slice(0, 8) : [],
     flaws: Array.isArray(parsed.flaws) ? parsed.flaws.map(String).slice(0, 8) : [],
     actions: Array.isArray(parsed.actions) ? parsed.actions.map(String).slice(0, 8) : [],
     timestamps: Array.isArray(parsed.timestamps) ? parsed.timestamps.slice(0, 12).map((item) => ({ time: String(item.time), observation: String(item.observation) })) : [],
     transcriptExcerpt: typeof parsed.transcriptExcerpt === "string" ? parsed.transcriptExcerpt.slice(0, 1500) : undefined,
-    limitations: ["AI observations are probabilistic coaching judgements, not hiring decisions. Verify timestamped claims against the recording.", "The video was transmitted to Google Gemini for this review; ATS-LAB stores the report and measurements, not the video bytes."],
+    fullTranscript: typeof parsed.fullTranscript === "string" ? parsed.fullTranscript.slice(0, 40_000) : undefined,
+    limitations: [
+      "AI observations are probabilistic coaching judgements, not hiring decisions. Verify timestamped claims against the recording.",
+      "The video was transmitted to Google Gemini for this review; ATS·LAB stores the report and measurements, not the video bytes.",
+    ],
     resources: resourcesFor("Communication"),
   };
 }

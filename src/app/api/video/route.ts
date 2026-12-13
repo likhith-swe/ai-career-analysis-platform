@@ -7,7 +7,7 @@ import { analyseWholeVideo } from "@/lib/gemini-video";
 import { cleanText, errorResponse } from "@/lib/http";
 import { sendProfessorReportEmail } from "@/lib/mailer";
 import { buildLocalVideoReport, transcriptSignals } from "@/lib/video-analysis";
-import type { VideoMetrics, VideoReport } from "@/lib/types";
+import type { QuestionMark, VideoMetrics, VideoReport } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -48,8 +48,21 @@ export async function POST(request: Request) {
       if (supported.has(providedMime)) mimeType = providedMime;
     }
     const targetRole = cleanText(form.get("targetRole"), 160) || "General interview";
-    const question = cleanText(form.get("question"), 4000);
     const transcript = cleanText(form.get("transcript"), 80_000);
+    let marks: QuestionMark[] = [];
+    try {
+      const parsed = JSON.parse(cleanText(form.get("marks"), 20_000) || "[]") as QuestionMark[];
+      marks = Array.isArray(parsed)
+        ? parsed.slice(0, 10).map((mark, index) => ({
+            index: Number.isFinite(mark.index) ? mark.index : index,
+            question: String(mark.question ?? "").slice(0, 600),
+            startSeconds: Math.max(0, Number(mark.startSeconds) || 0),
+          }))
+        : [];
+    } catch {
+      marks = [];
+    }
+    const question = marks.map((mark) => `Q${mark.index + 1}. ${mark.question}`).join("\n") || cleanText(form.get("question"), 4000);
     let input: Partial<VideoMetrics> = {};
     try { input = JSON.parse(cleanText(form.get("metrics"), 20_000) || "{}") as Partial<VideoMetrics>; } catch { input = {}; }
     const durationSeconds = Math.max(0.1, Math.min(60 * 60 * 3, Number(input.durationSeconds) || 0.1));
@@ -76,7 +89,7 @@ export async function POST(request: Request) {
     const aiConfigured = Boolean(process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY);
     if (aiConfigured && file instanceof File && !metricsOnly) {
       try {
-        report = await analyseWholeVideo(file, targetRole, question, metrics);
+        report = await analyseWholeVideo(file, targetRole, marks, question, metrics);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown Gemini error";
         report = buildLocalVideoReport(metrics, transcript, targetRole, [`AI full-video review was unavailable: ${message}`]);

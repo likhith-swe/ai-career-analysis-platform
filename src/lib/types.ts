@@ -96,6 +96,13 @@ export type VideoDimension = {
   evidence: string;
 };
 
+export type QuestionReview = {
+  question: string;
+  score: number | null;
+  feedback: string;
+  improvement: string;
+};
+
 export type VideoReport = {
   readiness: number | null;
   verdict: string;
@@ -107,8 +114,32 @@ export type VideoReport = {
   actions: string[];
   timestamps?: { time: string; observation: string }[];
   transcriptExcerpt?: string;
+  fullTranscript?: string;
+  questionReviews?: QuestionReview[];
   limitations: string[];
   resources: ResourceLink[];
+};
+
+export type PreparedQuestion = {
+  id: string;
+  topic: string;
+  question: string;
+  rationale: string;
+};
+
+export type QuestionMark = { index: number; question: string; startSeconds: number };
+
+export type InterviewerId = "meera" | "arjun";
+
+export type HistoryItem = {
+  id: string;
+  targetRole: string;
+  question: string;
+  fileName: string;
+  metrics: VideoMetrics;
+  report: VideoReport;
+  transcript: string;
+  createdAt: string;
 };
 
 export type MockQuestion = {

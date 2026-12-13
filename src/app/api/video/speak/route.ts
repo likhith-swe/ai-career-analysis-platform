@@ -26,18 +26,21 @@ function wrapPcmAsWav(pcm: Buffer, sampleRate = 24000, channels = 1, bitsPerSamp
   return Buffer.concat([header, pcm]);
 }
 
+const GEMINI_VOICES: Record<string, string> = { meera: "Kore", arjun: "Charon" };
+
 export async function POST(request: Request) {
   try {
     await requireApiAuth();
-    const body = (await request.json()) as { text?: string };
+    const body = (await request.json()) as { text?: string; voice?: string };
     const text = (body.text ?? "").trim().slice(0, 1000);
     if (!text) {
       return NextResponse.json({ error: "Text is required for voice synthesis." }, { status: 400 });
     }
+    const voice = body.voice === "arjun" ? "arjun" : "meera";
 
     const elevenLabsKey = process.env.ELEVENLABS_API_KEY;
     if (elevenLabsKey) {
-      const voiceId = process.env.ELEVENLABS_VOICE_ID ?? "21m00Tcm4TlvDq8ikWAM";
+      const voiceId = (voice === "arjun" ? process.env.ELEVENLABS_VOICE_ID_MALE : process.env.ELEVENLABS_VOICE_ID) ?? process.env.ELEVENLABS_VOICE_ID ?? "21m00Tcm4TlvDq8ikWAM";
       const elevenRes = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}`, {
         method: "POST",
         headers: {
@@ -72,12 +75,12 @@ export async function POST(request: Request) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: `Ask this interview question clearly and professionally: ${text}` }] }],
+          contents: [{ parts: [{ text: `Say this warmly and clearly, like a friendly professional interviewer on a video call: ${text}` }] }],
           generationConfig: {
             responseModalities: ["AUDIO"],
             speechConfig: {
               voiceConfig: {
-                prebuiltVoiceConfig: { voiceName: "Kore" },
+                prebuiltVoiceConfig: { voiceName: GEMINI_VOICES[voice] },
               },
             },
           },
