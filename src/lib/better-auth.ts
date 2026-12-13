@@ -71,6 +71,8 @@ export const auth = betterAuth({
   appName: "ATS·LAB",
   baseURL: {
     allowedHosts: [
+      "ats.nexvra.in",
+      "*.nexvra.in",
       "ats.nexra.in",
       "*.nexra.in",
       "ai-career-analysis-platform.vercel.app",
@@ -78,12 +80,14 @@ export const auth = betterAuth({
       "localhost:3000",
       "127.0.0.1:3000",
     ],
-    fallback: "https://ats.nexra.in",
+    fallback: "https://ats.nexvra.in",
     protocol: "auto",
   },
   trustedOrigins: [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    "https://ats.nexvra.in",
+    "https://*.nexvra.in",
     "https://ats.nexra.in",
     "https://*.nexra.in",
     "https://ai-career-analysis-platform.vercel.app",
