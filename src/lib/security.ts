@@ -44,6 +44,40 @@ export interface CaptchaChallenge {
   siteKey?: string;
   token: string;
   question: string;
+  imageDataUrl?: string;
+}
+
+const CAPTCHA_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function buildSvgCaptcha(code: string): string {
+  const width = 220;
+  const height = 64;
+  const lines = Array.from({ length: 4 }, () => {
+    const x1 = randomInt(0, 40);
+    const y1 = randomInt(8, height - 8);
+    const x2 = randomInt(width - 40, width);
+    const y2 = randomInt(8, height - 8);
+    const color = randomInt(0, 1) === 0 ? "#191916" : "#ff4b1f";
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${color}" stroke-opacity="0.28" stroke-width="1.5"/>`;
+  }).join("");
+  const dots = Array.from({ length: 14 }, () => {
+    const cx = randomInt(6, width - 6);
+    const cy = randomInt(6, height - 6);
+    const r = randomInt(1, 2);
+    return `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#191916" fill-opacity="0.22"/>`;
+  }).join("");
+  const chars = code
+    .split("")
+    .map((ch, idx) => {
+      const x = 26 + idx * 31 + randomInt(-2, 3);
+      const y = 42 + randomInt(-5, 5);
+      const rot = randomInt(-18, 19);
+      const color = idx % 3 === 1 ? "#ff4b1f" : "#191916";
+      return `<text x="${x}" y="${y}" transform="rotate(${rot} ${x} ${y})" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="28" font-weight="800" fill="${color}" letter-spacing="1">${ch}</text>`;
+    })
+    .join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#ebe8dc"/><rect x="0.5" y="0.5" width="${width - 1}" height="${height - 1}" fill="none" stroke="#191916" stroke-opacity="0.25"/>${lines}${dots}${chars}</svg>`;
+  return `data:image/svg+xml;base64,${Buffer.from(svg, "utf8").toString("base64")}`;
 }
 
 export function createCaptchaChallenge(): CaptchaChallenge {
@@ -58,16 +92,18 @@ export function createCaptchaChallenge(): CaptchaChallenge {
     };
   }
 
-  const left = randomInt(11, 49);
-  const right = randomInt(2, 19);
-  const answer = String(left + right);
+  let answer = "";
+  for (let i = 0; i < 6; i += 1) {
+    answer += CAPTCHA_ALPHABET[randomInt(0, CAPTCHA_ALPHABET.length)];
+  }
   const expiresAt = Date.now() + 10 * 60 * 1000;
   const payload = `${answer}:${expiresAt}`;
   const sig = createHmac("sha256", captchaSecret()).update(payload).digest("hex");
   return {
     mode: "challenge",
     token: Buffer.from(`${payload}:${sig}`).toString("base64url"),
-    question: `${left} + ${right} = ?`,
+    question: "Type the 6 characters shown",
+    imageDataUrl: buildSvgCaptcha(answer),
   };
 }
 
@@ -91,30 +127,32 @@ export async function verifyCaptchaChallenge(token: string, answer: string): Pro
   }
 
   if (!token || !answer.trim()) {
-    return { ok: false, error: "Solve the CAPTCHA check before requesting an OTP or creating an account." };
+    return { ok: false, error: "The captcha is not proper. Enter the 6-character code before continuing." };
   }
   try {
     const decoded = Buffer.from(token, "base64url").toString("utf8");
     const [expectedAnswer, expiresRaw, sig] = decoded.split(":");
     if (!expectedAnswer || !expiresRaw || !sig) {
-      return { ok: false, error: "Invalid CAPTCHA token. Refresh and try again." };
+      return { ok: false, error: "The captcha is not proper. Refresh and try again." };
     }
     const expiresAt = Number(expiresRaw);
     if (!Number.isFinite(expiresAt) || Date.now() > expiresAt) {
-      return { ok: false, error: "CAPTCHA expired. Refresh the challenge and try again." };
+      return { ok: false, error: "The captcha has expired. Refresh and try again." };
     }
     const payload = `${expectedAnswer}:${expiresRaw}`;
     const expectedSig = createHmac("sha256", captchaSecret()).update(payload).digest("hex");
     const sigBuf = Buffer.from(sig, "utf8");
     const expBuf = Buffer.from(expectedSig, "utf8");
     if (sigBuf.length !== expBuf.length || !timingSafeEqual(sigBuf, expBuf)) {
-      return { ok: false, error: "Invalid CAPTCHA signature. Refresh and try again." };
+      return { ok: false, error: "The captcha is not proper. Refresh and try again." };
     }
-    if (answer.trim() !== expectedAnswer) {
-      return { ok: false, error: "Incorrect CAPTCHA answer. Please solve the math check and retry." };
+    const provided = Buffer.from(answer.trim().toUpperCase(), "utf8");
+    const expected = Buffer.from(expectedAnswer.toUpperCase(), "utf8");
+    if (provided.length !== expected.length || !timingSafeEqual(provided, expected)) {
+      return { ok: false, error: "The captcha is not proper. Please check the letters and try again." };
     }
     return { ok: true };
   } catch {
-    return { ok: false, error: "Could not verify CAPTCHA." };
+    return { ok: false, error: "The captcha is not proper. Could not verify CAPTCHA." };
   }
 }

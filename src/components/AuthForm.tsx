@@ -27,7 +27,8 @@ export function AuthForm({
   const [password, setPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
   const [captchaToken, setCaptchaToken] = useState("");
-  const [captchaQuestion, setCaptchaQuestion] = useState("Loading challenge…");
+  const [captchaQuestion, setCaptchaQuestion] = useState("Loading CAPTCHA…");
+  const [captchaImage, setCaptchaImage] = useState("");
   const [captchaAnswer, setCaptchaAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [statusMessage, setStatusMessage] = useState("");
@@ -36,12 +37,14 @@ export function AuthForm({
   const loadCaptcha = useCallback(async () => {
     try {
       const res = await fetch("/api/auth/captcha", { cache: "no-store" });
-      const data = (await res.json()) as { token?: string; question?: string };
+      const data = (await res.json()) as { token?: string; question?: string; imageDataUrl?: string };
       setCaptchaToken(data.token ?? "");
       setCaptchaQuestion(data.question ?? "Refresh challenge");
+      setCaptchaImage(data.imageDataUrl ?? "");
       setCaptchaAnswer("");
     } catch {
       setCaptchaQuestion("Challenge unavailable — click refresh");
+      setCaptchaImage("");
     }
   }, []);
 
@@ -355,14 +358,24 @@ export function AuthForm({
                     Refresh
                   </button>
                 </label>
+                {captchaImage && (
+                  <div style={{ marginBottom: 10 }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={captchaImage} alt="Letter CAPTCHA challenge" style={{ display: "block", width: 220, height: 64, border: "1px solid var(--line)" }} />
+                  </div>
+                )}
                 <input
                   id="captcha-answer"
                   className="input"
                   required
-                  inputMode="numeric"
+                  type="text"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  maxLength={6}
                   value={captchaAnswer}
-                  onChange={(event) => setCaptchaAnswer(event.target.value)}
-                  placeholder="Enter answer"
+                  onChange={(event) => setCaptchaAnswer(event.target.value.toUpperCase())}
+                  placeholder="Enter the 6-character code"
+                  style={{ letterSpacing: "0.2em", fontFamily: "IBM Plex Mono, monospace" }}
                 />
               </div>
             )}
@@ -507,14 +520,24 @@ export function AuthForm({
                     Refresh
                   </button>
                 </label>
+                {captchaImage && (
+                  <div style={{ marginBottom: 10 }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={captchaImage} alt="Letter CAPTCHA challenge" style={{ display: "block", width: 220, height: 64, border: "1px solid var(--line)" }} />
+                  </div>
+                )}
                 <input
                   id="pw-captcha-answer"
                   className="input"
                   required
-                  inputMode="numeric"
+                  type="text"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  maxLength={6}
                   value={captchaAnswer}
-                  onChange={(event) => setCaptchaAnswer(event.target.value)}
-                  placeholder="Enter answer"
+                  onChange={(event) => setCaptchaAnswer(event.target.value.toUpperCase())}
+                  placeholder="Enter the 6-character code"
+                  style={{ letterSpacing: "0.2em", fontFamily: "IBM Plex Mono, monospace" }}
                 />
               </div>
             )}
