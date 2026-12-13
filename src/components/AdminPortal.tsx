@@ -4,7 +4,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Database, Download, Loader2, Lock, RefreshCw, ShieldAlert, ShieldCheck, UserCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
-import type { AdminLoginRow, AdminOtpLog, AdminUserSummary } from "@/lib/admin";
+import type { AdminLoginRow, AdminOtpLog, AdminReportDelivery, AdminStudentReport, AdminUserSummary } from "@/lib/admin";
 
 interface AdminOverviewResponse {
   storage: { database: string; tables: string[] };
@@ -17,6 +17,8 @@ interface AdminOverviewResponse {
   users: AdminUserSummary[];
   logins: AdminLoginRow[];
   otpLogs?: AdminOtpLog[];
+  reports?: AdminStudentReport[];
+  deliveries?: AdminReportDelivery[];
 }
 
 export function AdminPortal() {
@@ -148,6 +150,7 @@ export function AdminPortal() {
   }, [data, normalizedQuery]);
 
   const csvHref = `/api/admin/logins?format=csv${normalizedQuery ? `&q=${encodeURIComponent(normalizedQuery)}` : ""}`;
+  const reportsCsvHref = `/api/admin/logins?format=reports-csv${normalizedQuery ? `&q=${encodeURIComponent(normalizedQuery)}` : ""}`;
 
   if (status === "loading") {
     return (
@@ -247,6 +250,9 @@ export function AdminPortal() {
           <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
             <a href={csvHref} download className="btn btn-orange">
               <Download size={15} /> Export logins CSV
+            </a>
+            <a href={reportsCsvHref} download className="btn btn-dark">
+              <Download size={15} /> Export student reports CSV
             </a>
             <button type="button" className="btn" onClick={() => void loadOverview()} disabled={busy}>
               <RefreshCw size={14} /> Refresh
@@ -447,6 +453,111 @@ export function AdminPortal() {
             ) : (
               <p className="prose-line" style={{ marginTop: 14 }}>
                 No Email OTP events recorded yet. OTP verification logs are persisted in PostgreSQL (`email_otp_logs`).
+              </p>
+            )}
+          </section>
+
+          <section style={{ marginTop: 48 }}>
+            <span className="section-label">04 · Complete student reports ({data.reports?.length ?? 0})</span>
+            {data.reports && data.reports.length > 0 ? (
+              <div style={{ overflowX: "auto", marginTop: 14 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                  <thead>
+                    <tr style={{ borderBottom: "1px solid var(--ink)" }}>
+                      <th style={{ padding: "12px 10px 12px 0" }}>Submitted</th>
+                      <th style={{ padding: 10 }}>Student</th>
+                      <th style={{ padding: 10 }}>Type</th>
+                      <th style={{ padding: 10 }}>Target Role</th>
+                      <th style={{ padding: 10 }}>Score</th>
+                      <th style={{ padding: "10px 0 10px 10px" }}>Summary &amp; Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.reports.map((rep) => (
+                      <tr key={rep.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                        <td style={{ padding: "12px 10px 12px 0", whiteSpace: "nowrap" }}>
+                          {new Date(rep.createdAt).toLocaleString()}
+                        </td>
+                        <td style={{ padding: 10 }}>
+                          <strong>{rep.studentName}</strong>
+                          <span className="micro" style={{ display: "block" }}>{rep.studentEmail}</span>
+                        </td>
+                        <td style={{ padding: 10 }}>{rep.reportType}</td>
+                        <td style={{ padding: 10 }}>{rep.targetRole}</td>
+                        <td style={{ padding: 10 }}>
+                          <strong style={{ color: rep.score !== null && rep.score >= 70 ? "var(--green)" : "var(--orange)" }}>
+                            {rep.score === null ? "N/M" : `${rep.score}/100`}
+                          </strong>
+                        </td>
+                        <td style={{ padding: "12px 0 12px 10px", maxWidth: 360 }}>
+                          <div>{rep.summary}</div>
+                          <span className="micro" style={{ display: "block", marginTop: 4 }}>{rep.details}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="prose-line" style={{ marginTop: 14 }}>
+                No student resume, mock interview, or video reports recorded yet.
+              </p>
+            )}
+          </section>
+
+          <section style={{ marginTop: 48 }}>
+            <span className="section-label">05 · Professor email copies — Sridhar Sir ({data.deliveries?.length ?? 0})</span>
+            {data.deliveries && data.deliveries.length > 0 ? (
+              <div style={{ overflowX: "auto", marginTop: 14 }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13, textAlign: "left" }}>
+                  <thead>
+                    <tr style={{ borderBottom: "1px solid var(--ink)" }}>
+                      <th style={{ padding: "12px 10px 12px 0" }}>Time</th>
+                      <th style={{ padding: 10 }}>Student</th>
+                      <th style={{ padding: 10 }}>Assessment</th>
+                      <th style={{ padding: 10 }}>Recipient</th>
+                      <th style={{ padding: 10 }}>Status</th>
+                      <th style={{ padding: "10px 0 10px 10px" }}>Note</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.deliveries.map((del) => (
+                      <tr key={del.id} style={{ borderBottom: "1px solid var(--line)" }}>
+                        <td style={{ padding: "12px 10px 12px 0", whiteSpace: "nowrap" }}>
+                          {new Date(del.createdAt).toLocaleString()}
+                        </td>
+                        <td style={{ padding: 10 }}>
+                          <strong>{del.studentName}</strong>
+                          <span className="micro" style={{ display: "block" }}>{del.studentEmail}</span>
+                        </td>
+                        <td style={{ padding: 10 }}>
+                          {del.reportType} ({del.score === null ? "N/M" : `${del.score}/100`})
+                        </td>
+                        <td style={{ padding: 10 }}>{del.recipientEmail}</td>
+                        <td style={{ padding: 10 }}>
+                          <span
+                            className="micro"
+                            style={{
+                              color:
+                                del.status === "sent"
+                                  ? "var(--green)"
+                                  : del.status === "failed"
+                                    ? "var(--red)"
+                                    : "var(--orange)",
+                            }}
+                          >
+                            {del.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td style={{ padding: "12px 0 12px 10px" }}>{del.errorMessage || "Delivered"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="prose-line" style={{ marginTop: 14 }}>
+                No professor report emails triggered yet. Set <code>PROFESSOR_REPORT_EMAIL</code> to send automatic copies to Sridhar sir.
               </p>
             )}
           </section>

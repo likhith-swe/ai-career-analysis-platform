@@ -5,6 +5,7 @@ import { videoAnalyses } from "@/db/schema";
 import { ensureIdentity } from "@/lib/auth";
 import { analyseWholeVideo } from "@/lib/gemini-video";
 import { cleanText, errorResponse } from "@/lib/http";
+import { sendProfessorReportEmail } from "@/lib/mailer";
 import { buildLocalVideoReport, transcriptSignals } from "@/lib/video-analysis";
 import type { VideoMetrics, VideoReport } from "@/lib/types";
 
@@ -83,6 +84,21 @@ export async function POST(request: Request) {
     }
     const id = randomUUID();
     await db.insert(videoAnalyses).values({ id, ownerKey: identity.ownerKey, userId: identity.userId, targetRole, question, fileName, mimeType, provider: report.provider, metrics, report, transcript });
+    await sendProfessorReportEmail({
+      reportType: "video_assessment",
+      reportId: id,
+      studentName: identity.user?.name ?? "Guest Student",
+      studentEmail: identity.user?.email ?? identity.ownerKey,
+      targetRole,
+      score: report.readiness,
+      summary: `${report.verdict} — ${report.summary}`,
+      highlights: [
+        `Question: ${question || "General interview"}`,
+        `Duration: ${metrics.durationSeconds.toFixed(1)}s · Audio: ${metrics.averageDbfs ?? "N/M"} dBFS · WPM: ${metrics.wordsPerMinute ?? "N/M"}`,
+        ...report.flaws.slice(0, 3).map((f) => `Flaw: ${f}`),
+        ...report.actions.slice(0, 3).map((a) => `Action: ${a}`),
+      ],
+    });
     return Response.json({ id, metrics, report, aiConfigured });
   } catch (error) {
     return errorResponse(error, "The video could not be analysed.");

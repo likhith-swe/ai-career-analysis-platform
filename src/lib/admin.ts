@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { account, emailOtpLogs, loginEvents, mockSessions, profiles, scans, session, user, videoAnalyses } from "@/db/schema";
+import { account, emailOtpLogs, loginEvents, mockSessions, profiles, reportDeliveries, scans, session, user, videoAnalyses } from "@/db/schema";
 
 function configuredAdminEmails(): Set<string> {
   const raw = process.env.ADMIN_EMAILS ?? "";
@@ -97,17 +97,44 @@ export interface AdminOtpLog {
   verifiedAt: string | null;
 }
 
+export interface AdminStudentReport {
+  id: string;
+  reportType: "Resume Scan" | "Mock Interview" | "Video Assessment";
+  studentName: string;
+  studentEmail: string;
+  targetRole: string;
+  score: number | null;
+  summary: string;
+  details: string;
+  createdAt: string;
+}
+
+export interface AdminReportDelivery {
+  id: string;
+  reportType: string;
+  reportId: string;
+  studentName: string;
+  studentEmail: string;
+  targetRole: string;
+  score: number | null;
+  recipientEmail: string;
+  status: string;
+  errorMessage: string;
+  createdAt: string;
+}
+
 export async function getAdminOverview() {
-  const [users, accounts, sessions, events, otpRows, profileRows, scanRows, mockRows, videoRows] = await Promise.all([
+  const [users, accounts, sessions, events, otpRows, deliveryRows, profileRows, scanRows, mockRows, videoRows] = await Promise.all([
     db.select().from(user).orderBy(desc(user.createdAt)),
     db.select({ userId: account.userId, providerId: account.providerId }).from(account),
     db.select().from(session).orderBy(desc(session.createdAt)),
     db.select().from(loginEvents).orderBy(desc(loginEvents.loggedInAt)),
     db.select().from(emailOtpLogs).orderBy(desc(emailOtpLogs.createdAt)).limit(100),
+    db.select().from(reportDeliveries).orderBy(desc(reportDeliveries.createdAt)).limit(100),
     db.select({ ownerKey: profiles.ownerKey, userId: profiles.userId, targetRole: profiles.targetRole }).from(profiles),
-    db.select({ userId: scans.userId, ownerKey: scans.ownerKey }).from(scans),
-    db.select({ userId: mockSessions.userId, ownerKey: mockSessions.ownerKey }).from(mockSessions),
-    db.select({ userId: videoAnalyses.userId, ownerKey: videoAnalyses.ownerKey }).from(videoAnalyses),
+    db.select().from(scans).orderBy(desc(scans.createdAt)).limit(100),
+    db.select().from(mockSessions).orderBy(desc(mockSessions.createdAt)).limit(100),
+    db.select().from(videoAnalyses).orderBy(desc(videoAnalyses.createdAt)).limit(100),
   ]);
 
   const adminEmails = configuredAdminEmails();
@@ -281,10 +308,78 @@ export async function getAdminOverview() {
     verifiedAt: row.verifiedAt ? row.verifiedAt.toISOString() : null,
   }));
 
+  const resolveStudent = (uid: string | null, ownerKey: string) => {
+    const id = uid ?? (ownerKey.startsWith("user:") ? ownerKey.slice(5) : "");
+    const found = id ? userMap.get(id) : undefined;
+    return {
+      name: found?.name ?? "Guest Student",
+      email: found?.email ?? ownerKey,
+    };
+  };
+
+  const reports: AdminStudentReport[] = [
+    ...scanRows.map((s) => {
+      const student = resolveStudent(s.userId, s.ownerKey);
+      return {
+        id: s.id,
+        reportType: "Resume Scan" as const,
+        studentName: student.name,
+        studentEmail: student.email,
+        targetRole: s.targetRole,
+        score: s.score,
+        summary: `${s.fileName} · Matched: ${s.skills.slice(0, 6).join(", ") || "None"}`,
+        details: s.report.improvements.slice(0, 2).map((i) => i.title).join(" | "),
+        createdAt: s.createdAt.toISOString(),
+      };
+    }),
+    ...mockRows.map((m) => {
+      const student = resolveStudent(m.userId, m.ownerKey);
+      return {
+        id: m.id,
+        reportType: "Mock Interview" as const,
+        studentName: student.name,
+        studentEmail: student.email,
+        targetRole: m.targetRole,
+        score: m.report?.readiness ?? null,
+        summary: m.report?.summary ?? `Status: ${m.status} (${m.answers.length}/${m.questions.length} answered)`,
+        details: `${m.difficulty} · ${m.questions.length} questions`,
+        createdAt: m.createdAt.toISOString(),
+      };
+    }),
+    ...videoRows.map((v) => {
+      const student = resolveStudent(v.userId, v.ownerKey);
+      return {
+        id: v.id,
+        reportType: "Video Assessment" as const,
+        studentName: student.name,
+        studentEmail: student.email,
+        targetRole: v.targetRole,
+        score: v.report.readiness,
+        summary: `${v.report.verdict} — ${v.report.summary}`,
+        details: `${v.metrics.durationSeconds.toFixed(1)}s · ${v.fileName} · ${v.provider}`,
+        createdAt: v.createdAt.toISOString(),
+      };
+    }),
+  ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  const deliveries: AdminReportDelivery[] = deliveryRows.map((d) => ({
+    id: d.id,
+    reportType: d.reportType,
+    reportId: d.reportId,
+    studentName: d.studentName,
+    studentEmail: d.studentEmail,
+    targetRole: d.targetRole,
+    score: d.score,
+    recipientEmail: d.recipientEmail,
+    status: d.status,
+    errorMessage: d.errorMessage ?? "",
+    createdAt: d.createdAt.toISOString(),
+  }));
+
   return {
     storage: {
       database: "Neon PostgreSQL",
-      tables: ["user", "session", "account", "verification", "login_events", "email_otp_logs", "profiles", "scans", "mock_sessions", "video_analyses"],
+      tables: ["user", "session", "account", "verification", "login_events", "email_otp_logs", "report_deliveries", "profiles", "scans", "mock_sessions", "video_analyses"],
     },
     stats: {
       totalUsers: userSummaries.length,
@@ -295,6 +390,8 @@ export async function getAdminOverview() {
     users: userSummaries,
     logins: timeline,
     otpLogs,
+    reports,
+    deliveries,
   };
 }
 
@@ -346,6 +443,39 @@ export function buildLoginsCsv(rows: AdminLoginRow[]): string {
         row.videosCount,
         row.ipAddress,
         row.userAgent,
+      ]
+        .map(escapeCsvCell)
+        .join(","),
+    );
+  }
+  return lines.join("\r\n");
+}
+
+export function buildReportsCsv(rows: AdminStudentReport[]): string {
+  const headers = [
+    "Report ID",
+    "Assessment Type",
+    "Student Name",
+    "Student Email",
+    "Target Role",
+    "Score (/100)",
+    "Summary / Verdict",
+    "Details",
+    "Submitted At (UTC ISO)",
+  ];
+  const lines = [headers.map(escapeCsvCell).join(",")];
+  for (const row of rows) {
+    lines.push(
+      [
+        row.id,
+        row.reportType,
+        row.studentName,
+        row.studentEmail,
+        row.targetRole,
+        row.score ?? "N/M",
+        row.summary,
+        row.details,
+        row.createdAt,
       ]
         .map(escapeCsvCell)
         .join(","),

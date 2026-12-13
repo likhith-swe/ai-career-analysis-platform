@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { authSchema } from "@/db/auth-schema";
 import { recordLoginEvent } from "./admin";
 import { getEmailDeliveryStatus, markOtpLogVerified, sendVerificationOtpEmail } from "./mailer";
+import { getAllowedEmailDomains, isCollegeEmailAllowed, verifyCaptchaChallenge } from "./security";
 import {
   claimGuestDataForId,
   extractCookieValue,
@@ -140,10 +141,36 @@ export const auth = betterAuth({
   },
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
+      const restrictedPaths = new Set([
+        "/email-otp/send-verification-otp",
+        "/sign-up/email",
+        "/sign-in/email",
+        "/sign-in/email-otp",
+      ]);
+      if (restrictedPaths.has(ctx.path)) {
+        const body = ctx.body as { email?: string } | undefined;
+        const email = body?.email?.trim().toLowerCase() ?? "";
+        if (email && !isCollegeEmailAllowed(email)) {
+          const domains = getAllowedEmailDomains().map((d) => `@${d}`).join(", ");
+          throw new APIError("FORBIDDEN", {
+            message: `Only Alliance University college emails (${domains}) are permitted.`,
+          });
+        }
+      }
+      if (ctx.path === "/email-otp/send-verification-otp" || ctx.path === "/sign-up/email") {
+        const captchaToken = ctx.headers?.get("x-captcha-token") ?? "";
+        const captchaAnswer = ctx.headers?.get("x-captcha-answer") ?? "";
+        const verified = await verifyCaptchaChallenge(captchaToken, captchaAnswer);
+        if (!verified.ok) {
+          throw new APIError("BAD_REQUEST", {
+            message: verified.error ?? "CAPTCHA verification failed.",
+          });
+        }
+      }
       if (ctx.path === "/email-otp/send-verification-otp" && !getEmailDeliveryStatus().configured) {
         throw new APIError("SERVICE_UNAVAILABLE", {
           message:
-            "Email OTP delivery is not configured yet. Add RESEND_API_KEY or SMTP_USER + SMTP_PASS (Gmail App Password) on the server.",
+            "Email OTP delivery is not configured yet. Add SMTP_USER + SMTP_PASS (Outlook/Gmail) or RESEND_API_KEY on the server.",
         });
       }
     }),

@@ -1,9 +1,9 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowRight, ArrowUpRight, KeyRound, Mail, RefreshCw } from "lucide-react";
+import { ArrowRight, ArrowUpRight, KeyRound, Mail, RefreshCw, ShieldCheck } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import type { SocialProviderId, SocialProviderStatus } from "@/lib/better-auth";
 import type { EmailDeliveryStatus } from "@/lib/mailer";
@@ -12,11 +12,13 @@ export function AuthForm({
   mode,
   providers,
   emailDelivery,
+  allowedDomains = ["alliance.edu.in"],
   initialError = "",
 }: {
   mode: "signin" | "signup";
   providers: SocialProviderStatus[];
   emailDelivery: EmailDeliveryStatus;
+  allowedDomains?: string[];
   initialError?: string;
 }) {
   const router = useRouter();
@@ -27,18 +29,46 @@ export function AuthForm({
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [otpCode, setOtpCode] = useState("");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaQuestion, setCaptchaQuestion] = useState("Loading challenge…");
+  const [captchaAnswer, setCaptchaAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const [oauthBusy, setOauthBusy] = useState<SocialProviderId | null>(null);
   const [statusMessage, setStatusMessage] = useState("");
   const [error, setError] = useState(initialError);
+
+  const loadCaptcha = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/captcha", { cache: "no-store" });
+      const data = (await res.json()) as { token?: string; question?: string };
+      setCaptchaToken(data.token ?? "");
+      setCaptchaQuestion(data.question ?? "Refresh challenge");
+      setCaptchaAnswer("");
+    } catch {
+      setCaptchaQuestion("Challenge unavailable — click refresh");
+    }
+  }, []);
+
+  useEffect(() => {
+    queueMicrotask(() => {
+      void loadCaptcha();
+    });
+  }, [loadCaptcha]);
 
   async function requestOtp(purpose: "sign-in" | "email-verification") {
     const normalizedEmail = email.trim().toLowerCase();
     const res = await authClient.emailOtp.sendVerificationOtp({
       email: normalizedEmail,
       type: purpose,
+      fetchOptions: {
+        headers: {
+          "x-captcha-token": captchaToken,
+          "x-captcha-answer": captchaAnswer.trim(),
+        },
+      },
     });
     if (res.error) {
+      void loadCaptcha();
       throw new Error(res.error.message ?? "Could not send verification OTP.");
     }
     setOtpPurpose(purpose);
@@ -103,8 +133,15 @@ export function AuthForm({
           email: normalizedEmail,
           password,
           callbackURL: "/history",
+          fetchOptions: {
+            headers: {
+              "x-captcha-token": captchaToken,
+              "x-captcha-answer": captchaAnswer.trim(),
+            },
+          },
         });
         if (result.error) {
+          void loadCaptcha();
           throw new Error(result.error.message ?? "Could not create account.");
         }
         setAuthMethod("otp");
@@ -290,10 +327,13 @@ export function AuthForm({
           </button>
         </div>
 
+        <p className="notice" style={{ marginBottom: 14 }}>
+          <strong>College access only:</strong> Use your Alliance University email ({allowedDomains.map((d) => `@${d}`).join(", ")} or subdomains such as <code>@ced.alliance.edu.in</code>).
+        </p>
         <p className={`notice ${emailDelivery.configured ? "success" : ""}`} style={{ marginBottom: 18 }}>
           {emailDelivery.configured
             ? `Email OTP delivery connected (${emailDelivery.label}). Only verified OTP logins unlock access and save to PostgreSQL.`
-            : "Email OTP delivery needs RESEND_API_KEY or SMTP_USER + SMTP_PASS (Gmail App Password) on the server before real OTP emails can be sent."}
+            : "Email OTP delivery needs SMTP_USER + SMTP_PASS (Outlook/Gmail) or RESEND_API_KEY on the server before real OTP emails can be sent."}
         </p>
 
         {authMethod === "otp" ? (
@@ -317,7 +357,7 @@ export function AuthForm({
             )}
             <div className="field">
               <label className="field-label" htmlFor="otp-email">
-                Email
+                College Email
               </label>
               <input
                 id="otp-email"
@@ -328,9 +368,29 @@ export function AuthForm({
                 readOnly={otpStage === "verify"}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="you@example.com"
+                placeholder="student@ced.alliance.edu.in"
               />
             </div>
+
+            {otpStage === "request" && (
+              <div className="field" style={{ padding: 14, border: "1px solid var(--line)", background: "rgba(25,25,22,.025)" }}>
+                <label className="field-label" htmlFor="captcha-answer">
+                  <span><ShieldCheck size={12} style={{ display: "inline", marginRight: 6 }} />CAPTCHA: {captchaQuestion}</span>
+                  <button type="button" onClick={() => void loadCaptcha()} style={{ border: 0, background: "none", textDecoration: "underline", fontSize: 11, cursor: "pointer" }}>
+                    Refresh
+                  </button>
+                </label>
+                <input
+                  id="captcha-answer"
+                  className="input"
+                  required
+                  inputMode="numeric"
+                  value={captchaAnswer}
+                  onChange={(event) => setCaptchaAnswer(event.target.value)}
+                  placeholder="Enter answer"
+                />
+              </div>
+            )}
 
             {otpStage === "verify" && (
               <div className="field">
@@ -464,6 +524,25 @@ export function AuthForm({
                 placeholder="••••••••"
               />
             </div>
+            {signup && (
+              <div className="field" style={{ padding: 14, border: "1px solid var(--line)", background: "rgba(25,25,22,.025)" }}>
+                <label className="field-label" htmlFor="pw-captcha-answer">
+                  <span><ShieldCheck size={12} style={{ display: "inline", marginRight: 6 }} />CAPTCHA: {captchaQuestion}</span>
+                  <button type="button" onClick={() => void loadCaptcha()} style={{ border: 0, background: "none", textDecoration: "underline", fontSize: 11, cursor: "pointer" }}>
+                    Refresh
+                  </button>
+                </label>
+                <input
+                  id="pw-captcha-answer"
+                  className="input"
+                  required
+                  inputMode="numeric"
+                  value={captchaAnswer}
+                  onChange={(event) => setCaptchaAnswer(event.target.value)}
+                  placeholder="Enter answer"
+                />
+              </div>
+            )}
             {error && (
               <p className="notice error" role="alert">
                 {error}

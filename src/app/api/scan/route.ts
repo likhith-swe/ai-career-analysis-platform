@@ -6,6 +6,7 @@ import { gradeResume } from "@/lib/ats";
 import { ensureIdentity } from "@/lib/auth";
 import { extractResumeFile } from "@/lib/extract-resume";
 import { cleanText, errorResponse } from "@/lib/http";
+import { sendProfessorReportEmail } from "@/lib/mailer";
 import { readProfile, writeProfile } from "@/lib/profile";
 
 export const dynamic = "force-dynamic";
@@ -41,6 +42,16 @@ export async function POST(request: Request) {
     await db.insert(scans).values({ id, ownerKey: identity.ownerKey, userId: identity.userId, targetRole, fileName, resumeText, jobText, score: report.score, report, skills: report.matchedSkills });
     const current = await readProfile(identity.ownerKey);
     await writeProfile(identity.ownerKey, identity.userId, { targetRole, skills: [...current.skills, ...report.matchedSkills] });
+    await sendProfessorReportEmail({
+      reportType: "resume_scan",
+      reportId: id,
+      studentName: identity.user?.name ?? "Guest Student",
+      studentEmail: identity.user?.email ?? identity.ownerKey,
+      targetRole,
+      score: report.score,
+      summary: `Resume: ${fileName}. Matched skills: ${report.matchedSkills.join(", ") || "None"}. Missing skills: ${report.missingSkills.join(", ") || "None"}.`,
+      highlights: report.criteria.map((c) => `${c.name}: ${c.score}/${c.max}`),
+    });
     return Response.json({ id, report, resumeText, saved: true });
   } catch (error) {
     return errorResponse(error, "The resume could not be graded.");

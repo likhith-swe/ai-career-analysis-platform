@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, desc, eq } from "drizzle-orm";
 import nodemailer from "nodemailer";
 import { db } from "@/db";
-import { emailOtpLogs } from "@/db/schema";
+import { emailOtpLogs, reportDeliveries } from "@/db/schema";
 
 export type EmailDeliveryStatus = {
   configured: boolean;
@@ -10,24 +10,106 @@ export type EmailDeliveryStatus = {
   label: string;
 };
 
+function resolveSmtpConfig() {
+  const user = process.env.SMTP_USER?.trim() ?? "";
+  const pass = process.env.SMTP_PASS?.trim() ?? "";
+  if (!user || !pass) return null;
+
+  const lower = user.toLowerCase();
+  const isOutlook =
+    lower.endsWith("@outlook.com") ||
+    lower.endsWith("@hotmail.com") ||
+    lower.endsWith("@live.com") ||
+    lower.endsWith("@office365.com") ||
+    lower.endsWith(".edu.in");
+
+  const defaultHost = isOutlook ? "smtp.office365.com" : "smtp.gmail.com";
+  const defaultPort = isOutlook ? 587 : 465;
+
+  const host = process.env.SMTP_HOST?.trim() || defaultHost;
+  const port = Number(process.env.SMTP_PORT || defaultPort);
+  const secure = port === 465;
+  const from = process.env.SMTP_FROM?.trim() || `ATS Lab <${user}>`;
+  return { user, pass, host, port, secure, isOutlook, from };
+}
+
 export function getEmailDeliveryStatus(): EmailDeliveryStatus {
   if (process.env.RESEND_API_KEY?.trim()) {
     return { configured: true, provider: "resend", label: "Resend API" };
   }
-  if (process.env.SMTP_USER?.trim() && process.env.SMTP_PASS?.trim()) {
-    return { configured: true, provider: "smtp", label: "SMTP (Email)" };
+  const smtp = resolveSmtpConfig();
+  if (smtp) {
+    return {
+      configured: true,
+      provider: "smtp",
+      label: smtp.isOutlook ? "Outlook / Office 365 SMTP" : "SMTP (Gmail / Custom)",
+    };
   }
   return {
     configured: false,
     provider: null,
-    label: "Requires RESEND_API_KEY or SMTP_USER + SMTP_PASS",
+    label: "Requires SMTP_USER + SMTP_PASS (Outlook/Gmail) or RESEND_API_KEY",
   };
+}
+
+async function sendMailMessage({
+  to,
+  subject,
+  text,
+  html,
+}: {
+  to: string[];
+  subject: string;
+  text: string;
+  html: string;
+}) {
+  const status = getEmailDeliveryStatus();
+  if (!status.configured || !status.provider) {
+    throw new Error(
+      "Email delivery is not configured yet. Add SMTP_USER + SMTP_PASS (Outlook/Gmail) or RESEND_API_KEY in .env.local and Vercel environment variables.",
+    );
+  }
+
+  if (status.provider === "resend") {
+    const apiKey = process.env.RESEND_API_KEY!.trim();
+    const from = process.env.RESEND_FROM?.trim() || "ATS Lab <onboarding@resend.dev>";
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ from, to, subject, text, html }),
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`Resend API error (${res.status}): ${body.slice(0, 180)}`);
+    }
+    return status.provider;
+  }
+
+  const smtp = resolveSmtpConfig()!;
+  const transporter = nodemailer.createTransport({
+    host: smtp.host,
+    port: smtp.port,
+    secure: smtp.secure,
+    requireTLS: !smtp.secure,
+    auth: { user: smtp.user, pass: smtp.pass },
+  });
+  await transporter.sendMail({
+    from: smtp.from,
+    to: to.join(", "),
+    subject,
+    text,
+    html,
+  });
+  return status.provider;
 }
 
 function buildOtpHtml(otp: string, purpose: string) {
   const title =
     purpose === "email-verification"
-      ? "Verify your ATS·LAB email"
+      ? "Verify your ATS·LAB college email"
       : purpose === "forget-password"
         ? "Reset your ATS·LAB password"
         : "Your ATS·LAB sign-in code";
@@ -69,69 +151,14 @@ export async function sendVerificationOtpEmail({
   const text = `Your ATS·LAB 6-digit verification OTP is ${otp}. It expires in 5 minutes.`;
   const html = buildOtpHtml(otp, type);
 
-  if (!status.configured || !status.provider) {
-    const errMsg =
-      "Email OTP delivery is not configured yet. Add RESEND_API_KEY or SMTP_USER + SMTP_PASS (Gmail App Password) in server environment variables.";
-    await db.insert(emailOtpLogs).values({
-      id: logId,
-      email: normalizedEmail,
-      purpose: type,
-      status: "failed",
-      deliveryProvider: "unconfigured",
-      errorMessage: errMsg,
-    });
-    throw new Error(errMsg);
-  }
-
   try {
-    if (status.provider === "resend") {
-      const apiKey = process.env.RESEND_API_KEY!.trim();
-      const from = process.env.RESEND_FROM?.trim() || "ATS Lab <onboarding@resend.dev>";
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from,
-          to: [normalizedEmail],
-          subject,
-          text,
-          html,
-        }),
-      });
-      if (!res.ok) {
-        const body = await res.text();
-        throw new Error(`Resend API error (${res.status}): ${body.slice(0, 180)}`);
-      }
-    } else {
-      const user = process.env.SMTP_USER!.trim();
-      const pass = process.env.SMTP_PASS!.trim();
-      const host = process.env.SMTP_HOST?.trim() || "smtp.gmail.com";
-      const port = Number(process.env.SMTP_PORT || 465);
-      const from = process.env.SMTP_FROM?.trim() || `ATS Lab <${user}>`;
-      const transporter = nodemailer.createTransport({
-        host,
-        port,
-        secure: port === 465,
-        auth: { user, pass },
-      });
-      await transporter.sendMail({
-        from,
-        to: normalizedEmail,
-        subject,
-        text,
-        html,
-      });
-    }
-
+    const provider = await sendMailMessage({ to: [normalizedEmail], subject, text, html });
     await db.insert(emailOtpLogs).values({
       id: logId,
       email: normalizedEmail,
       purpose: type,
       status: "sent",
-      deliveryProvider: status.provider,
+      deliveryProvider: provider,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to deliver OTP email.";
@@ -140,7 +167,7 @@ export async function sendVerificationOtpEmail({
       email: normalizedEmail,
       purpose: type,
       status: "failed",
-      deliveryProvider: status.provider,
+      deliveryProvider: status.provider ?? "unconfigured",
       errorMessage: message.slice(0, 300),
     });
     throw error;
@@ -165,5 +192,122 @@ export async function markOtpLogVerified(email: string) {
     }
   } catch {
     // Non-blocking audit update.
+  }
+}
+
+export async function sendProfessorReportEmail({
+  reportType,
+  reportId,
+  studentName,
+  studentEmail,
+  targetRole,
+  score,
+  summary,
+  highlights,
+}: {
+  reportType: "resume_scan" | "mock_interview" | "video_assessment";
+  reportId: string;
+  studentName: string;
+  studentEmail: string;
+  targetRole: string;
+  score: number | null;
+  summary: string;
+  highlights: string[];
+}) {
+  const recipientsRaw = process.env.PROFESSOR_REPORT_EMAIL?.trim() ?? "";
+  const recipients = recipientsRaw
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  const label =
+    reportType === "resume_scan"
+      ? "ATS Resume Scan"
+      : reportType === "mock_interview"
+        ? "Mock Interview"
+        : "Live Video Assessment";
+
+  const deliveryId = randomUUID();
+  if (!recipients.length) {
+    await db
+      .insert(reportDeliveries)
+      .values({
+        id: deliveryId,
+        reportType,
+        reportId,
+        studentName,
+        studentEmail,
+        targetRole,
+        score,
+        recipientEmail: "PROFESSOR_REPORT_EMAIL not set",
+        status: "skipped",
+        errorMessage: "Set PROFESSOR_REPORT_EMAIL in environment variables to email reports to Sridhar sir.",
+      })
+      .catch(() => undefined);
+    return;
+  }
+
+  const scoreText = score === null ? "N/M" : `${score}/100`;
+  const subject = `[ATS·LAB] ${label}: ${studentName} (${scoreText}) — ${targetRole}`;
+  const textLines = [
+    `Student: ${studentName} (${studentEmail})`,
+    `Assessment: ${label}`,
+    `Target Role: ${targetRole}`,
+    `Score: ${scoreText}`,
+    "",
+    summary,
+    "",
+    ...highlights.map((h) => `- ${h}`),
+  ];
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 620px; margin: 0 auto; padding: 24px; background: #f1efe7; color: #191916; border: 1px solid #191916;">
+      <p style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #ff4b1f; margin: 0 0 10px;">ATS·LAB FACULTY REPORT COPY</p>
+      <h2 style="margin: 0 0 12px; font-size: 22px;">${label} — ${studentName}</h2>
+      <p style="margin: 0 0 8px; font-size: 14px;"><strong>Student Email:</strong> ${studentEmail}</p>
+      <p style="margin: 0 0 8px; font-size: 14px;"><strong>Target Role:</strong> ${targetRole}</p>
+      <p style="margin: 0 0 16px; font-size: 18px;"><strong>Score:</strong> <span style="color: #ff4b1f;">${scoreText}</span></p>
+      <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.55;">${summary}</p>
+      ${highlights.length ? `<ul style="margin: 0 0 16px; padding-left: 18px; font-size: 13px; line-height: 1.55;">${highlights.map((h) => `<li>${h}</li>`).join("")}</ul>` : ""}
+      <p style="margin: 0; font-size: 12px; color: #74736b;">Recorded in Neon PostgreSQL · Report ID: ${reportId}</p>
+    </div>
+  `;
+
+  try {
+    await sendMailMessage({
+      to: recipients,
+      subject,
+      text: textLines.join("\n"),
+      html,
+    });
+    await db
+      .insert(reportDeliveries)
+      .values({
+        id: deliveryId,
+        reportType,
+        reportId,
+        studentName,
+        studentEmail,
+        targetRole,
+        score,
+        recipientEmail: recipients.join(", "),
+        status: "sent",
+      })
+      .catch(() => undefined);
+  } catch (error) {
+    await db
+      .insert(reportDeliveries)
+      .values({
+        id: deliveryId,
+        reportType,
+        reportId,
+        studentName,
+        studentEmail,
+        targetRole,
+        score,
+        recipientEmail: recipients.join(", "),
+        status: "failed",
+        errorMessage: error instanceof Error ? error.message.slice(0, 300) : "Mail failed",
+      })
+      .catch(() => undefined);
   }
 }

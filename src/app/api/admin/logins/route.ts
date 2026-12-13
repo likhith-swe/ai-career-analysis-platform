@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { db } from "@/db";
 import { user } from "@/db/schema";
-import { buildLoginsCsv, getAdminOverview, isUserAdmin } from "@/lib/admin";
+import { buildLoginsCsv, buildReportsCsv, getAdminOverview, isUserAdmin } from "@/lib/admin";
 import { getIdentity } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +42,16 @@ export async function GET(request: Request) {
       )
     : overview.users;
 
+  const filteredReports = query
+    ? overview.reports.filter(
+        (row) =>
+          row.studentName.toLowerCase().includes(query) ||
+          row.studentEmail.toLowerCase().includes(query) ||
+          row.targetRole.toLowerCase().includes(query) ||
+          row.reportType.toLowerCase().includes(query),
+      )
+    : overview.reports;
+
   if (url.searchParams.get("format") === "csv") {
     const csv = buildLoginsCsv(filteredLogins);
     const stamp = new Date().toISOString().slice(0, 10);
@@ -55,10 +65,24 @@ export async function GET(request: Request) {
     });
   }
 
+  if (url.searchParams.get("format") === "reports-csv") {
+    const csv = buildReportsCsv(filteredReports);
+    const stamp = new Date().toISOString().slice(0, 10);
+    return new NextResponse(csv, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="ats-lab-student-reports-${stamp}.csv"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   return NextResponse.json({
     ...overview,
     users: filteredUsers,
     logins: filteredLogins,
+    reports: filteredReports,
   });
 }
 

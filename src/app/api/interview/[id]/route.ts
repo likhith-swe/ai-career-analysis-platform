@@ -4,6 +4,7 @@ import { mockSessions } from "@/db/schema";
 import { ensureIdentity } from "@/lib/auth";
 import { errorResponse } from "@/lib/http";
 import { buildMockReport, scoreAnswer } from "@/lib/interview";
+import { sendProfessorReportEmail } from "@/lib/mailer";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,21 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const answers = session.questions.map((question) => previous.get(question.id)).filter((answer): answer is NonNullable<typeof answer> => Boolean(answer));
     const report = body.finish ? buildMockReport(session.questions, answers, session.targetRole) : null;
     await db.update(mockSessions).set({ answers, report, status: body.finish ? "completed" : "in_progress", updatedAt: new Date() }).where(eq(mockSessions.id, id));
+    if (body.finish && report) {
+      await sendProfessorReportEmail({
+        reportType: "mock_interview",
+        reportId: id,
+        studentName: identity.user?.name ?? "Guest Student",
+        studentEmail: identity.user?.email ?? identity.ownerKey,
+        targetRole: session.targetRole,
+        score: report.readiness,
+        summary: report.summary,
+        highlights: session.questions.map((q) => {
+          const ans = answers.find((a) => a.questionId === q.id);
+          return `${q.prompt} — ${ans?.score ?? 0}/100 (${ans?.seconds ?? 0}s)`;
+        }),
+      });
+    }
     return Response.json({ session: { ...session, answers, report, status: body.finish ? "completed" : "in_progress" } });
   } catch (error) {
     return errorResponse(error);

@@ -98,3 +98,17 @@ export const emailOtpLogs = pgTable("email_otp_logs", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
 });
+
+export const reportDeliveries = pgTable("report_deliveries", {
+  id: text("id").primaryKey(),
+  reportType: text("report_type").notNull(),
+  reportId: text("report_id").notNull(),
+  studentName: text("student_name").notNull(),
+  studentEmail: text("student_email").notNull(),
+  targetRole: text("target_role").notNull(),
+  score: integer("score"),
+  recipientEmail: text("recipient_email").notNull(),
+  status: text("status").notNull(),
+  errorMessage: text("error_message"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
