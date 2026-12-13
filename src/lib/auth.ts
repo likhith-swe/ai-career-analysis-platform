@@ -1,15 +1,30 @@
 import { randomUUID } from "node:crypto";
 import { cookies, headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { auth } from "./better-auth";
 import { isUserAdmin } from "./admin";
 import { claimGuestDataForId, GUEST_COOKIE } from "./guest-claim";
+
+export type AuthenticatedUser = { id: string; name: string; email: string; isAdmin?: boolean };
 
 export type Identity = {
   ownerKey: string;
   userId: string | null;
   guestId: string | null;
-  user: { id: string; name: string; email: string; isAdmin?: boolean } | null;
+  user: AuthenticatedUser | null;
 };
+
+export type AuthenticatedIdentity = Identity & {
+  userId: string;
+  user: AuthenticatedUser;
+};
+
+export class UnauthorizedError extends Error {
+  readonly status = 401;
+  constructor(message = "Authentication required. Please sign in or create an account.") {
+    super(message);
+  }
+}
 
 /** Resolves the current Better Auth user session or falls back to the guest profile cookie. */
 export async function getIdentity(): Promise<Identity> {
@@ -54,6 +69,36 @@ export async function claimGuestData(userId: string) {
   const guestId = jar.get(GUEST_COOKIE)?.value;
   if (!guestId) return;
   await claimGuestDataForId(userId, guestId);
+}
+
+/** Requires an authenticated session for a Server Component page, redirecting to /signin otherwise. */
+export async function requirePageAuth(): Promise<AuthenticatedIdentity> {
+  const identity = await getIdentity();
+  if (!identity.userId || !identity.user) {
+    redirect("/signin");
+  }
+  return identity as AuthenticatedIdentity;
+}
+
+/** Requires an authenticated administrator for /admin, redirecting guests to /admin/login and students to /checker. */
+export async function requireAdminPageAuth(): Promise<AuthenticatedIdentity> {
+  const identity = await getIdentity();
+  if (!identity.userId || !identity.user) {
+    redirect("/admin/login");
+  }
+  if (!identity.user.isAdmin) {
+    redirect("/checker");
+  }
+  return identity as AuthenticatedIdentity;
+}
+
+/** Requires an authenticated session for an API route handler, throwing UnauthorizedError (401) otherwise. */
+export async function requireApiAuth(): Promise<AuthenticatedIdentity> {
+  const identity = await getIdentity();
+  if (!identity.userId || !identity.user) {
+    throw new UnauthorizedError();
+  }
+  return identity as AuthenticatedIdentity;
 }
 
 export function publicUser(identity: Identity) {

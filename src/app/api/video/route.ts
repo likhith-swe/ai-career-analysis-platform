@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, or } from "drizzle-orm";
 import { db } from "@/db";
 import { videoAnalyses } from "@/db/schema";
-import { ensureIdentity } from "@/lib/auth";
+import { requireApiAuth } from "@/lib/auth";
 import { analyseWholeVideo } from "@/lib/gemini-video";
 import { cleanText, errorResponse } from "@/lib/http";
 import { sendProfessorReportEmail } from "@/lib/mailer";
@@ -17,14 +17,18 @@ const supported = new Set(["video/mp4", "video/webm", "video/quicktime", "video/
 const numberOrNull = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? value : null;
 
 export async function GET() {
-  const identity = await ensureIdentity();
-  const history = await db.select().from(videoAnalyses).where(eq(videoAnalyses.ownerKey, identity.ownerKey)).orderBy(desc(videoAnalyses.createdAt)).limit(20);
-  return Response.json({ history, aiConfigured: Boolean(process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY) });
+  try {
+    const identity = await requireApiAuth();
+    const history = await db.select().from(videoAnalyses).where(or(eq(videoAnalyses.ownerKey, identity.ownerKey), eq(videoAnalyses.userId, identity.userId))).orderBy(desc(videoAnalyses.createdAt)).limit(20);
+    return Response.json({ history, aiConfigured: Boolean(process.env.GEMINI_API_KEY ?? process.env.GOOGLE_API_KEY) });
+  } catch (error) {
+    return errorResponse(error);
+  }
 }
 
 export async function POST(request: Request) {
   try {
-    const identity = await ensureIdentity();
+    const identity = await requireApiAuth();
     const form = await request.formData();
     const file = form.get("video");
     const metricsOnly = String(form.get("metricsOnly") ?? "") === "true";

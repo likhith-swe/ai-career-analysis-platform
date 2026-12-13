@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireApiAuth, UnauthorizedError } from "@/lib/auth";
 import { extractResumeFile } from "@/lib/extract-resume";
 
 export const runtime = "nodejs";
@@ -208,6 +209,7 @@ Rules:
 
 export async function POST(request: Request) {
   try {
+    await requireApiAuth();
     const form = await request.formData();
     const githubRaw = String(form.get("githubUrl") ?? "");
     const linkedinRaw = String(form.get("linkedinUrl") ?? "");
@@ -255,6 +257,9 @@ export async function POST(request: Request) {
       questions: prepared.questions,
     });
   } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      return NextResponse.json({ error: error.message }, { status: 401 });
+    }
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Could not inspect Resume, LinkedIn, and GitHub profiles." },
       { status: 400 },

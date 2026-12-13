@@ -10,13 +10,16 @@ export function AuthForm({
   mode,
   allowedDomains = ["alliance.edu.in"],
   initialError = "",
+  currentNonAdminEmail = "",
 }: {
-  mode: "signin" | "signup";
+  mode: "signin" | "signup" | "admin";
   allowedDomains?: string[];
   initialError?: string;
+  currentNonAdminEmail?: string;
 }) {
   const router = useRouter();
-  const [authMethod, setAuthMethod] = useState<"otp" | "password">("otp");
+  const isAdminMode = mode === "admin";
+  const [authMethod, setAuthMethod] = useState<"otp" | "password">(isAdminMode ? "password" : "otp");
   const [otpStage, setOtpStage] = useState<"request" | "verify">("request");
   const [otpPurpose, setOtpPurpose] = useState<"sign-in" | "email-verification">("sign-in");
   const [name, setName] = useState("");
@@ -102,7 +105,17 @@ export function AuthForm({
             throw new Error(signedIn.error.message ?? "Invalid or expired OTP code.");
           }
         }
-        router.push("/");
+        if (isAdminMode) {
+          const meRes = await fetch("/api/auth/me", { cache: "no-store" });
+          const me = (await meRes.json()) as { user?: { isAdmin?: boolean } | null };
+          if (!me.user?.isAdmin) {
+            await authClient.signOut().catch(() => undefined);
+            throw new Error("This account does not have administrator privileges.");
+          }
+          router.push("/admin");
+        } else {
+          router.push("/");
+        }
         router.refresh();
         return;
       }
@@ -149,7 +162,7 @@ export function AuthForm({
       const result = await authClient.signIn.email({
         email: normalizedEmail,
         password,
-        callbackURL: "/",
+        callbackURL: isAdminMode ? "/admin" : "/",
       });
       if (result.error) {
         const msg = result.error.message ?? "Invalid email or password.";
@@ -159,9 +172,22 @@ export function AuthForm({
           setBusy(false);
           return;
         }
+        if (msg.toLowerCase().includes("invalid") || msg.toLowerCase().includes("credential") || msg.toLowerCase().includes("password")) {
+          throw new Error("Invalid email or password. If you signed up with Email OTP and haven't set a password yet, sign in with Email OTP and set a password in Settings.");
+        }
         throw new Error(msg);
       }
-      router.push("/");
+      if (isAdminMode) {
+        const meRes = await fetch("/api/auth/me", { cache: "no-store" });
+        const me = (await meRes.json()) as { user?: { isAdmin?: boolean } | null };
+        if (!me.user?.isAdmin) {
+          await authClient.signOut().catch(() => undefined);
+          throw new Error("This account does not have administrator privileges.");
+        }
+        router.push("/admin");
+      } else {
+        router.push("/");
+      }
       router.refresh();
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Authentication failed.");
@@ -170,6 +196,7 @@ export function AuthForm({
   }
 
   const signup = mode === "signup";
+  const admin = mode === "admin";
 
   return (
     <div
@@ -185,9 +212,15 @@ export function AuthForm({
       }}
     >
       <section>
-        <span className="eyebrow">{signup ? "Persistent evidence file" : "Return to your evidence"}</span>
+        <span className="eyebrow">{admin ? "Restricted access" : signup ? "Persistent evidence file" : "Return to your evidence"}</span>
         <h1 className="page-title" style={{ fontSize: "clamp(58px,8vw,128px)" }}>
-          {signup ? (
+          {admin ? (
+            <>
+              Admin
+              <br />
+              <em>portal.</em>
+            </>
+          ) : signup ? (
             <>
               Keep every
               <br />
@@ -202,16 +235,25 @@ export function AuthForm({
           )}
         </h1>
         <p className="page-copy" style={{ marginTop: 35 }}>
-          {signup
-            ? "Accounts verify via a 6-digit email OTP before access is granted and stored in PostgreSQL. Your ATS reports, skills, fresher roles, and mock interviews persist under your profile."
-            : "Sign in with your verified 6-digit college email OTP or password to reopen your reports and fresher role matches."}
+          {admin
+            ? "Sign in with an authorized administrator account to inspect student accounts, OTP logs, assessment scores, and CSV exports."
+            : signup
+              ? "Accounts verify via a 6-digit email OTP before access is granted and stored in PostgreSQL. Your ATS reports, skills, fresher roles, and mock interviews persist under your profile."
+              : "Sign in with your verified 6-digit college email OTP or password to retrieve your saved scores, reports, and fresher role matches."}
         </p>
         <div style={{ marginTop: 38 }}>
-          {[
-            ["01", "Score history with quoted evidence"],
-            ["02", "Fresher roles ranked by your skill graph"],
-            ["03", "Email OTP verified access & PostgreSQL file"],
-          ].map(([number, text]) => (
+          {(admin
+            ? [
+                ["01", "Server-enforced admin role verification"],
+                ["02", "Student login audit, OTP logs & score history"],
+                ["03", "Full CSV exports for logins & assessment reports"],
+              ]
+            : [
+                ["01", "Score history with quoted evidence"],
+                ["02", "Fresher roles ranked by your skill graph"],
+                ["03", "Email OTP verified access & PostgreSQL file"],
+              ]
+          ).map(([number, text]) => (
             <div key={number} style={{ display: "flex", gap: 20, borderTop: "1px solid var(--line)", padding: "16px 0" }}>
               <span className="micro" style={{ color: "var(--orange)" }}>
                 {number}
@@ -223,10 +265,16 @@ export function AuthForm({
       </section>
 
       <section style={{ borderTop: "1px solid var(--ink)", paddingTop: 26 }}>
-        <span className="section-label">{signup ? "Create verified account" : "Sign in"}</span>
+        <span className="section-label">{admin ? "Administrator sign in" : signup ? "Create verified account" : "Sign in"}</span>
         <h2 style={{ fontSize: 32, letterSpacing: "-.04em", margin: "20px 0 24px" }}>
-          {signup ? "Verify your email, unlock your file." : "Welcome back to the lab."}
+          {admin ? "Authenticate as administrator." : signup ? "Verify your email, unlock your file." : "Welcome back to the lab."}
         </h2>
+
+        {admin && currentNonAdminEmail && (
+          <p className="notice error" style={{ marginBottom: 18 }}>
+            Currently signed in as <strong>{currentNonAdminEmail}</strong> (student role). Sign in with an administrator account to access <code>/admin</code>.
+          </p>
+        )}
 
         <div className="tab-row" style={{ marginBottom: 18 }}>
           <button
@@ -251,12 +299,16 @@ export function AuthForm({
             }}
           >
             <KeyRound size={12} style={{ display: "inline", marginRight: 6 }} />
-            Password + OTP
+            {signup ? "Password + OTP" : "Password"}
           </button>
         </div>
 
         <p className="notice" style={{ marginBottom: 18 }}>
-          <strong>College access only:</strong> Use your Alliance University email ({allowedDomains.map((d) => `@${d}`).join(", ")} or subdomains such as <code>@ced.alliance.edu.in</code>).
+          {admin ? (
+            <><strong>Admin allowlist only:</strong> Sign in with your registered administrator email and password or 6-digit Email OTP.</>
+          ) : (
+            <><strong>College access only:</strong> Use your Alliance University email ({allowedDomains.map((d) => `@${d}`).join(", ")} or subdomains such as <code>@ced.alliance.edu.in</code>).</>
+          )}
         </p>
 
         {authMethod === "otp" ? (
@@ -479,10 +531,21 @@ export function AuthForm({
         )}
 
         <p className="prose-line" style={{ marginTop: 25 }}>
-          {signup ? "Already verified?" : "New to ATS·LAB?"}{" "}
-          <Link href={signup ? "/signin" : "/signup"} style={{ color: "var(--orange)", borderBottom: "1px solid" }}>
-            {signup ? "Sign in with OTP" : "Create & verify account"}
-          </Link>
+          {admin ? (
+            <>
+              Student sign in?{" "}
+              <Link href="/signin" style={{ color: "var(--orange)", borderBottom: "1px solid" }}>
+                Go to student sign in
+              </Link>
+            </>
+          ) : (
+            <>
+              {signup ? "Already verified?" : "New to ATS·LAB?"}{" "}
+              <Link href={signup ? "/signin" : "/signup"} style={{ color: "var(--orange)", borderBottom: "1px solid" }}>
+                {signup ? "Sign in with OTP or password" : "Create & verify account"}
+              </Link>
+            </>
+          )}
         </p>
         <p className="micro" style={{ marginTop: 25 }}>
           OTPs are stored hashed in PostgreSQL (5-minute expiry, max 5 attempts). Access and session cookies are granted only after OTP verification succeeds.

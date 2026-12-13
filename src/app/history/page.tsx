@@ -1,28 +1,27 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, or } from "drizzle-orm";
 import { ArrowUpRight } from "lucide-react";
 import { db } from "@/db";
 import { mockSessions, savedRoles, scans, videoAnalyses } from "@/db/schema";
-import { getIdentity } from "@/lib/auth";
+import { requirePageAuth } from "@/lib/auth";
 import { readProfile } from "@/lib/profile";
 
 export const metadata: Metadata = { title: "Your Evidence File" };
 export const dynamic = "force-dynamic";
 
 export default async function HistoryPage() {
-  const identity = await getIdentity();
-  const pending = identity.ownerKey === "guest:pending";
-  const [profile, resumeHistory, videoHistory, mockHistory, roleHistory] = pending ? [null, [], [], [], []] : await Promise.all([
+  const identity = await requirePageAuth();
+  const [profile, resumeHistory, videoHistory, mockHistory, roleHistory] = await Promise.all([
     readProfile(identity.ownerKey),
-    db.select().from(scans).where(eq(scans.ownerKey, identity.ownerKey)).orderBy(desc(scans.createdAt)).limit(20),
-    db.select().from(videoAnalyses).where(eq(videoAnalyses.ownerKey, identity.ownerKey)).orderBy(desc(videoAnalyses.createdAt)).limit(20),
-    db.select().from(mockSessions).where(eq(mockSessions.ownerKey, identity.ownerKey)).orderBy(desc(mockSessions.createdAt)).limit(20),
+    db.select().from(scans).where(or(eq(scans.ownerKey, identity.ownerKey), eq(scans.userId, identity.userId))).orderBy(desc(scans.createdAt)).limit(20),
+    db.select().from(videoAnalyses).where(or(eq(videoAnalyses.ownerKey, identity.ownerKey), eq(videoAnalyses.userId, identity.userId))).orderBy(desc(videoAnalyses.createdAt)).limit(20),
+    db.select().from(mockSessions).where(or(eq(mockSessions.ownerKey, identity.ownerKey), eq(mockSessions.userId, identity.userId))).orderBy(desc(mockSessions.createdAt)).limit(20),
     db.select().from(savedRoles).where(eq(savedRoles.ownerKey, identity.ownerKey)).orderBy(desc(savedRoles.createdAt)).limit(20),
   ]);
   const average = resumeHistory.length ? Math.round(resumeHistory.reduce((sum, item) => sum + item.score, 0) / resumeHistory.length) : null;
   return <>
-    <div className="page-pad page-intro"><div><span className="eyebrow">§ Evidence file — Persistent work</span><h1 className="page-title">Your <em>record</em></h1></div><div><p className="page-copy">{identity.user ? `${identity.user.name} · ${identity.user.email}` : "Guest evidence file stored against this browser’s HTTP-only profile token. Create an account to carry it across devices."}</p>{!identity.user && <Link href="/signup" className="text-link" style={{ marginTop: 15 }}>Claim this work with an account <ArrowUpRight size={13} /></Link>}</div></div>
+    <div className="page-pad page-intro"><div><span className="eyebrow">§ Evidence file — Persistent work</span><h1 className="page-title">Your <em>record</em></h1></div><div><p className="page-copy">{`${identity.user.name} · ${identity.user.email}`}</p><Link href="/settings" className="text-link" style={{ marginTop: 15 }}>Account &amp; password settings <ArrowUpRight size={13} /></Link></div></div>
     <div className="page-pad" style={{ display: "grid", gridTemplateColumns: "repeat(4,1fr)", borderBottom: "1px solid var(--ink)", paddingTop: 30, paddingBottom: 30 }}>{[[resumeHistory.length, "Resume scans"], [average === null ? "N/M" : average, "Average ATS score"], [mockHistory.length, "Mock interviews"], [videoHistory.length, "Video reviews"]].map(([value, label]) => <div key={label}><strong style={{ fontSize: 46, letterSpacing: "-.05em" }}>{value}</strong><span className="micro" style={{ display: "block" }}>{label}</span></div>)}</div>
     {profile && <div className="page-pad" style={{ paddingTop: 25, paddingBottom: 25, borderBottom: "1px solid var(--line)" }}><span className="eyebrow">Current target: {profile.targetRole || "not set"}</span><div style={{ marginTop: 12 }}>{profile.skills.length ? profile.skills.map((skill) => <span className="tag tag-held" key={skill}>{skill}</span>) : <span className="prose-line">No skills selected yet. Run Checker or use Market.</span>}</div></div>}
     <div className="page-pad" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "5vw", paddingTop: 40, paddingBottom: 65 }}>

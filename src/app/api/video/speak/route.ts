@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireApiAuth, UnauthorizedError } from "@/lib/auth";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -27,6 +28,7 @@ function wrapPcmAsWav(pcm: Buffer, sampleRate = 24000, channels = 1, bitsPerSamp
 
 export async function POST(request: Request) {
   try {
+    await requireApiAuth();
     const body = (await request.json()) as { text?: string };
     const text = (body.text ?? "").trim().slice(0, 1000);
     if (!text) {
@@ -104,6 +106,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ fallback: "browser-speech" }, { status: 503 });
   } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      return NextResponse.json({ error: error.message }, { status: 401 });
+    }
     return NextResponse.json(
       { fallback: "browser-speech", error: error instanceof Error ? error.message : "Voice synthesis failed." },
       { status: 503 },

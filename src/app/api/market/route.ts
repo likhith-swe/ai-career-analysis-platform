@@ -1,7 +1,8 @@
 import { desc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { marketMeta, marketRoles } from "@/db/schema";
-import { ensureIdentity } from "@/lib/auth";
+import { requireApiAuth } from "@/lib/auth";
+import { errorResponse } from "@/lib/http";
 import { fetchUnstopRoles, isFresherRole, rankRole } from "@/lib/market";
 import { readProfile } from "@/lib/profile";
 
@@ -9,8 +10,9 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
 export async function GET(request: Request) {
-  const identity = await ensureIdentity();
-  const profile = await readProfile(identity.ownerKey);
+  try {
+    const identity = await requireApiAuth();
+    const profile = await readProfile(identity.ownerKey);
   const force = new URL(request.url).searchParams.get("refresh") === "1";
   const meta = await db.select().from(marketMeta).where(eq(marketMeta.key, "last_fresher_success")).limit(1);
   const lastSuccess = meta[0] ? new Date(meta[0].value) : null;
@@ -55,4 +57,7 @@ export async function GET(request: Request) {
     source: { label: "Unstop public fresher opportunities", url: "https://unstop.com/jobs?usertype=fresher" },
     methodology: "Fit = 85% required-skill coverage + up to 10 points for additional listing skills + up to 5 points for adjacent held skills. Demand is counted from the cached listing set; no growth or salary values are inferred.",
   });
+  } catch (error) {
+    return errorResponse(error);
+  }
 }
