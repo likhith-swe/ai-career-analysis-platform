@@ -118,6 +118,10 @@ export interface AdminStudentReport {
   score: number | null;
   summary: string;
   details: string;
+  qualificationStatus?: string;
+  recommendation?: string;
+  evaluatorRemarks?: string;
+  docxUrl?: string;
   createdAt: string;
 }
 
@@ -443,11 +447,13 @@ export async function getAdminOverview() {
         score: m.report?.readiness ?? null,
         summary: m.report?.summary ?? `Status: ${m.status} (${m.answers.length}/${m.questions.length} answered)`,
         details: `${m.difficulty} · ${m.questions.length} questions`,
+        docxUrl: m.report ? `/api/interview/${m.id}/docx` : undefined,
         createdAt: m.createdAt.toISOString(),
       };
     }),
     ...videoRows.map((v) => {
       const student = resolveStudent(v.userId, v.ownerKey);
+      const evaluation = v.report.evaluation;
       return {
         id: v.id,
         reportType: "Video Assessment" as const,
@@ -457,6 +463,10 @@ export async function getAdminOverview() {
         score: v.report.readiness,
         summary: `${v.report.verdict} — ${v.report.summary}`,
         details: `${v.metrics.durationSeconds.toFixed(1)}s · ${v.fileName} · ${v.provider}`,
+        qualificationStatus: evaluation?.qualificationStatus,
+        recommendation: evaluation?.recommendation,
+        evaluatorRemarks: evaluation?.evaluatorRemarks,
+        docxUrl: `/api/video/${v.id}/docx`,
         createdAt: v.createdAt.toISOString(),
       };
     }),

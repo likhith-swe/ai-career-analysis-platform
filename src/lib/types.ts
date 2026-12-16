@@ -121,6 +121,11 @@ export type VideoEvaluationSummary = {
   registrationNo: string;
   department: string;
   semester: string;
+  requiredSkills?: string[];
+  jdSkillGaps?: string[];
+  evaluatorRemarks?: string;
+  evaluatorName?: string;
+  evaluatedAt?: string;
   axisScores: AxisScores;
   overallScore: number | null;
   readinessLevel: "Beginner" | "Developing" | "Interview Ready" | "Highly Ready" | "Not Measured";

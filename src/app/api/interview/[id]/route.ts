@@ -4,7 +4,9 @@ import { mockSessions } from "@/db/schema";
 import { requireApiAuth } from "@/lib/auth";
 import { errorResponse } from "@/lib/http";
 import { buildMockReport, scoreAnswer } from "@/lib/interview";
+import { EVALUATION_AXES, evaluateMockSessionSummary } from "@/lib/interview-evaluation";
 import { sendProfessorReportEmail } from "@/lib/mailer";
+import { buildDocxFilename, buildMockReportDocx } from "@/lib/report-docx";
 
 export const dynamic = "force-dynamic";
 
@@ -46,18 +48,48 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
     const report = body.finish ? buildMockReport(session.questions, answers, session.targetRole) : null;
     await db.update(mockSessions).set({ answers, report, status: body.finish ? "completed" : "in_progress", updatedAt: new Date() }).where(eq(mockSessions.id, id));
     if (body.finish && report) {
+      const completedAt = new Date();
+      const evaluation = evaluateMockSessionSummary({
+        targetRole: session.targetRole,
+        questions: session.questions,
+        answers,
+        report,
+      });
+      const docxBuffer = await buildMockReportDocx({
+        studentName: identity.user.name,
+        studentEmail: identity.user.email,
+        targetRole: session.targetRole,
+        questions: session.questions,
+        answers,
+        report,
+        createdAt: completedAt,
+      }).catch(() => null);
+
       await sendProfessorReportEmail({
         reportType: "mock_interview",
         reportId: id,
-        studentName: identity.user?.name ?? "Guest Student",
-        studentEmail: identity.user?.email ?? identity.ownerKey,
+        studentName: identity.user.name,
+        studentEmail: identity.user.email,
         targetRole: session.targetRole,
-        score: report.readiness,
+        score: evaluation.overallScore ?? report.readiness,
+        modeLabel: "Structured Text Mock Interview",
+        statusLabel: evaluation.qualificationStatus.replaceAll("_", " ").toUpperCase(),
+        recommendationLabel: evaluation.recommendation,
         summary: report.summary,
-        highlights: session.questions.map((q) => {
-          const ans = answers.find((a) => a.questionId === q.id);
-          return `${q.prompt} — ${ans?.score ?? 0}/100 (${ans?.seconds ?? 0}s)`;
-        }),
+        highlights: [
+          ...EVALUATION_AXES.map((axis) => `${axis.label}: ${evaluation.axisScores[axis.key]}/${axis.max}`),
+          ...session.questions.map((q) => {
+            const ans = answers.find((a) => a.questionId === q.id);
+            return `${q.prompt} — ${ans?.score ?? 0}/100 (${ans?.seconds ?? 0}s)`;
+          }),
+        ],
+        attachment: docxBuffer
+          ? {
+              filename: buildDocxFilename("mock_text", identity.user.email.split("@")[0]),
+              content: docxBuffer,
+              contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            }
+          : undefined,
       });
     }
     return Response.json({ session: { ...session, answers, report, status: body.finish ? "completed" : "in_progress" } });

@@ -162,6 +162,7 @@ export function MockInterviewApp() {
         }
         form.set("targetRole", roleRef.current);
         form.set("mode", setup.mode);
+        form.set("jobDescription", setup.jobDescription);
         form.set("registrationNo", setup.registrationNo);
         form.set("department", setup.department);
         form.set("semester", setup.semester);

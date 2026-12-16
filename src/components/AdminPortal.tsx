@@ -31,6 +31,12 @@ export function AdminPortal() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [roleBusyId, setRoleBusyId] = useState<string | null>(null);
+  const [evalId, setEvalId] = useState<string | null>(null);
+  const [evalStatus, setEvalStatus] = useState<string>("qualified");
+  const [evalRec, setEvalRec] = useState<string>("Shortlisted");
+  const [evalRemarks, setEvalRemarks] = useState<string>("");
+  const [evalBusy, setEvalBusy] = useState(false);
+  const [evalMessage, setEvalMessage] = useState("");
   const [error, setError] = useState("");
 
   const loadOverview = useCallback(async () => {
@@ -121,6 +127,52 @@ export function AdminPortal() {
       setError(err instanceof Error ? err.message : "Could not update user role.");
     } finally {
       setRoleBusyId(null);
+    }
+  }
+
+  function openEvalEditor(rep: AdminStudentReport) {
+    if (evalId === rep.id) {
+      setEvalId(null);
+      return;
+    }
+    setEvalId(rep.id);
+    setEvalStatus(rep.qualificationStatus ?? "qualified");
+    setEvalRec(rep.recommendation ?? "Shortlisted");
+    setEvalRemarks(rep.evaluatorRemarks ?? "");
+    setEvalMessage("");
+    setError("");
+  }
+
+  async function saveEvaluation(reportId: string, resendEmail: boolean) {
+    setEvalBusy(true);
+    setEvalMessage("");
+    setError("");
+    try {
+      const response = await fetch(`/api/admin/video/${reportId}/evaluate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          qualificationStatus: evalStatus,
+          recommendation: evalRec,
+          evaluatorRemarks: evalRemarks,
+          resendEmail,
+        }),
+      });
+      const payload = (await response.json()) as {
+        error?: string;
+        emailDelivery?: { status: string; recipientSummary: string } | null;
+      };
+      if (!response.ok) throw new Error(payload.error ?? "Could not save evaluation.");
+      setEvalMessage(
+        resendEmail && payload.emailDelivery
+          ? `Saved remarks and emailed updated DOCX (${payload.emailDelivery.status}: ${payload.emailDelivery.recipientSummary}).`
+          : "Saved faculty evaluation remarks to PostgreSQL.",
+      );
+      await loadOverview();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save evaluation.");
+    } finally {
+      setEvalBusy(false);
     }
   }
 
@@ -482,8 +534,9 @@ export function AdminPortal() {
                       <th style={{ padding: 10 }}>Student</th>
                       <th style={{ padding: 10 }}>Type</th>
                       <th style={{ padding: 10 }}>Target Role</th>
-                      <th style={{ padding: 10 }}>Score</th>
-                      <th style={{ padding: "10px 0 10px 10px" }}>Summary &amp; Details</th>
+                      <th style={{ padding: 10 }}>Score &amp; Status</th>
+                      <th style={{ padding: 10 }}>Summary &amp; Details</th>
+                      <th style={{ padding: "10px 0 10px 10px" }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -502,15 +555,73 @@ export function AdminPortal() {
                           <strong style={{ color: rep.score !== null && rep.score >= 70 ? "var(--green)" : "var(--orange)" }}>
                             {rep.score === null ? "N/M" : `${rep.score}/100`}
                           </strong>
+                          {rep.recommendation && (
+                            <span className="micro" style={{ display: "block", marginTop: 4 }}>{rep.recommendation}</span>
+                          )}
                         </td>
-                        <td style={{ padding: "12px 0 12px 10px", maxWidth: 360 }}>
+                        <td style={{ padding: "12px 10px", maxWidth: 340 }}>
                           <div>{rep.summary}</div>
                           <span className="micro" style={{ display: "block", marginTop: 4 }}>{rep.details}</span>
+                          {rep.evaluatorRemarks && (
+                            <span className="micro" style={{ display: "block", marginTop: 4, color: "var(--green)" }}>
+                              Remarks: {rep.evaluatorRemarks}
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ padding: "12px 0 12px 10px", whiteSpace: "nowrap" }}>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                            {rep.docxUrl && (
+                              <a href={rep.docxUrl} className="btn btn-small">
+                                <Download size={12} /> DOCX
+                              </a>
+                            )}
+                            {rep.reportType === "Video Assessment" && (
+                              <button type="button" className="btn btn-small" onClick={() => openEvalEditor(rep)}>
+                                {evalId === rep.id ? "Close" : "Evaluate"}
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {evalId && (
+                  <div style={{ marginTop: 18, padding: 18, border: "1px solid var(--ink)", background: "rgba(25,25,22,.025)" }}>
+                    <span className="section-label">Faculty Evaluator Remarks &amp; Resend DOCX</span>
+                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
+                      <div className="field">
+                        <label className="field-label" htmlFor="eval-status">Qualification Status</label>
+                        <select id="eval-status" className="select" value={evalStatus} onChange={(e) => setEvalStatus(e.target.value)} disabled={evalBusy}>
+                          <option value="qualified">Qualified</option>
+                          <option value="needs_reassessment">Needs Reassessment</option>
+                          <option value="not_qualified">Not Qualified</option>
+                        </select>
+                      </div>
+                      <div className="field">
+                        <label className="field-label" htmlFor="eval-rec">Interview Recommendation</label>
+                        <select id="eval-rec" className="select" value={evalRec} onChange={(e) => setEvalRec(e.target.value)} disabled={evalBusy}>
+                          <option value="Shortlisted">Shortlisted</option>
+                          <option value="Needs Improvement">Needs Improvement</option>
+                          <option value="Recommended for Reassessment">Recommended for Reassessment</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div className="field">
+                      <label className="field-label" htmlFor="eval-remarks">Evaluator Remarks (printed on Section 4 of the DOCX)</label>
+                      <textarea id="eval-remarks" className="textarea" style={{ minHeight: 80 }} value={evalRemarks} onChange={(e) => setEvalRemarks(e.target.value)} placeholder="Add faculty remarks, technical observations, or next-round guidance..." disabled={evalBusy} />
+                    </div>
+                    {evalMessage && <p className="notice success" style={{ marginBottom: 12 }}>{evalMessage}</p>}
+                    <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+                      <button type="button" className="btn btn-small" disabled={evalBusy} onClick={() => void saveEvaluation(evalId, false)}>
+                        {evalBusy ? "Saving…" : "Save Remarks"}
+                      </button>
+                      <button type="button" className="btn btn-dark btn-small" disabled={evalBusy} onClick={() => void saveEvaluation(evalId, true)}>
+                        {evalBusy ? "Sending…" : "Save & Email Updated DOCX (To Student + CC Sridhar Sir)"}
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <p className="prose-line" style={{ marginTop: 14 }}>

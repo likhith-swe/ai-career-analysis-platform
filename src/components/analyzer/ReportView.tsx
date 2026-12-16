@@ -213,6 +213,13 @@ export function ReportView({
                     <span>{report.evaluation.overallScore ?? "N/M"} / 100</span>
                   </div>
                 </div>
+                <div style={{ border: "1px solid var(--line)", borderTop: 0, padding: "12px 14px", fontSize: 13, lineHeight: 1.55, background: "var(--paper)" }}>
+                  <div><strong>Required JD Skills:</strong> {report.evaluation.requiredSkills?.length ? report.evaluation.requiredSkills.join(", ") : role}</div>
+                  <div style={{ marginTop: 6 }}><strong>JD Skill Gaps Identified:</strong> {report.evaluation.jdSkillGaps?.length ? report.evaluation.jdSkillGaps.join(", ") : "None detected lexically"}</div>
+                  {report.evaluation.evaluatorRemarks && (
+                    <div style={{ marginTop: 6 }}><strong>Faculty Evaluator Remarks{report.evaluation.evaluatorName ? ` (${report.evaluation.evaluatorName})` : ""}:</strong> {report.evaluation.evaluatorRemarks}</div>
+                  )}
+                </div>
               </div>
             )}
 

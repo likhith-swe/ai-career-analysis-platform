@@ -7,6 +7,7 @@ import { analyseWholeVideo } from "@/lib/gemini-video";
 import { cleanText, errorResponse } from "@/lib/http";
 import { EVALUATION_AXES, evaluateVideoRubric } from "@/lib/interview-evaluation";
 import { sendProfessorReportEmail } from "@/lib/mailer";
+import { readProfile } from "@/lib/profile";
 import { buildDocxFilename, buildVideoReportDocx } from "@/lib/report-docx";
 import { buildLocalVideoReport, transcriptSignals } from "@/lib/video-analysis";
 import type { InterviewMode, QuestionMark, VideoMetrics, VideoReport } from "@/lib/types";
@@ -51,6 +52,7 @@ export async function POST(request: Request) {
     }
     const targetRole = cleanText(form.get("targetRole"), 160) || "General interview";
     const mode: InterviewMode = form.get("mode") === "student_based" ? "student_based" : "jd_based";
+    const jobDescription = cleanText(form.get("jobDescription"), 8000);
     const registrationNo = cleanText(form.get("registrationNo"), 48);
     const department = cleanText(form.get("department"), 80);
     const semester = cleanText(form.get("semester"), 40);
@@ -105,6 +107,7 @@ export async function POST(request: Request) {
     } else {
       report = buildLocalVideoReport(metrics, transcript, targetRole, ["GEMINI_API_KEY is not configured. The video was not sent to an AI provider and no visual/content understanding is claimed."]);
     }
+    const profile = await readProfile(identity.ownerKey);
     const evaluation = evaluateVideoRubric({
       report,
       metrics,
@@ -112,6 +115,10 @@ export async function POST(request: Request) {
       registrationNo,
       department,
       semester,
+      targetRole,
+      jobDescription,
+      transcript,
+      profileSkills: profile.skills,
     });
     report.evaluation = evaluation;
     if (evaluation.overallScore !== null) {
