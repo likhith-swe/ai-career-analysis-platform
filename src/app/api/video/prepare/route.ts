@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireApiAuth, UnauthorizedError } from "@/lib/auth";
-import { extractResumeFile } from "@/lib/extract-resume";
+import { extractResumeProfileData } from "@/lib/extract-resume";
 import type { PreparedQuestion } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -177,11 +177,20 @@ export async function POST(request: Request) {
     const jobDescription = String(form.get("jobDescription") ?? "").trim().slice(0, 4000);
     const resumeFile = form.get("resumeFile");
     let resumeText = "";
-    if (resumeFile instanceof File && resumeFile.size > 0) resumeText = await extractResumeFile(resumeFile);
+    let extractedGithubUrl = "";
+    let extractedLinkedinUrl = "";
+    if (resumeFile instanceof File && resumeFile.size > 0) {
+      const parsedResume = await extractResumeProfileData(resumeFile);
+      resumeText = parsedResume.text;
+      extractedGithubUrl = parsedResume.githubUrl;
+      extractedLinkedinUrl = parsedResume.linkedinUrl;
+    }
 
-    const githubUser = parseGitHubUsername(String(form.get("githubUrl") ?? ""));
+    const rawGithubUrl = String(form.get("githubUrl") ?? "").trim() || extractedGithubUrl;
+    const rawLinkedinUrl = String(form.get("linkedinUrl") ?? "").trim() || extractedLinkedinUrl;
+    const githubUser = parseGitHubUsername(rawGithubUrl);
     const github = githubUser ? await fetchGitHubSnapshot(githubUser) : null;
-    const linkedinUrl = normalizeLinkedInUrl(String(form.get("linkedinUrl") ?? ""));
+    const linkedinUrl = normalizeLinkedInUrl(rawLinkedinUrl);
 
     const prepared = await generateQuestions({ targetRole, jobDescription, resumeText, github, linkedinUrl, linkedinText: "" });
     return NextResponse.json({

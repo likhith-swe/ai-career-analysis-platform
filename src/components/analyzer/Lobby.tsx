@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { ArrowRight, Camera, Check, CircleAlert, FileText, Loader2, Mic, Sparkles, TriangleAlert, Upload, Video } from "lucide-react";
 import { Shell } from "./Shell";
 import { SelfView } from "./SelfView";
@@ -60,8 +60,85 @@ export function Lobby({
   onOpenHistory: (item: HistoryItem) => void;
 }) {
   const resumeInput = useRef<HTMLInputElement>(null);
+  const editedFieldsRef = useRef<Set<keyof Setup>>(new Set());
+  const parseSeqRef = useRef(0);
+  const [parsingResume, setParsingResume] = useState(false);
+  const [parseMessage, setParseMessage] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
   const cameraOk = Boolean(stream);
   const micOk = Boolean(stream?.getAudioTracks().length);
+
+  function updateField<K extends keyof Setup>(key: K, value: Setup[K]) {
+    editedFieldsRef.current.add(key);
+    onSetup({ [key]: value } as Partial<Setup>);
+  }
+
+  async function handleResumeSelect(file: File | null) {
+    onSetup({ resumeFile: file });
+    setParseMessage(null);
+    if (!file) return;
+
+    const seq = ++parseSeqRef.current;
+    setParsingResume(true);
+    try {
+      const form = new FormData();
+      form.set("resumeFile", file);
+      const response = await fetch("/api/video/parse-resume", { method: "POST", body: form });
+      const data = (await response.json()) as {
+        githubUrl?: string;
+        linkedinUrl?: string;
+        registrationNo?: string;
+        department?: string;
+        semester?: string;
+        characterCount?: number;
+        error?: string;
+      };
+      if (seq !== parseSeqRef.current) return;
+      if (!response.ok) {
+        setParseMessage({ tone: "warn", text: data.error ?? "Could not scan resume automatically; fill links manually below." });
+        return;
+      }
+
+      const patch: Partial<Setup> = {};
+      const filledLabels: string[] = [];
+      const edited = editedFieldsRef.current;
+
+      if (data.githubUrl && !edited.has("githubUrl")) {
+        patch.githubUrl = data.githubUrl;
+        filledLabels.push("GitHub");
+      }
+      if (data.linkedinUrl && !edited.has("linkedinUrl")) {
+        patch.linkedinUrl = data.linkedinUrl;
+        filledLabels.push("LinkedIn");
+      }
+      if (data.registrationNo && !edited.has("registrationNo")) {
+        patch.registrationNo = data.registrationNo;
+        filledLabels.push("Reg. No");
+      }
+      if (data.department && !edited.has("department")) {
+        patch.department = data.department;
+        filledLabels.push("Department");
+      }
+      if (data.semester && !edited.has("semester")) {
+        patch.semester = data.semester;
+        filledLabels.push("Semester");
+      }
+
+      if (Object.keys(patch).length > 0) {
+        onSetup(patch);
+        setParseMessage({ tone: "ok", text: `Auto-fetched from resume: ${filledLabels.join(", ")}.` });
+      } else {
+        setParseMessage({
+          tone: "warn",
+          text: `Resume read (${(data.characterCount ?? 0).toLocaleString()} chars). No GitHub/LinkedIn links found — enter manually if available.`,
+        });
+      }
+    } catch {
+      if (seq !== parseSeqRef.current) return;
+      setParseMessage({ tone: "warn", text: "Resume attached. Enter GitHub or LinkedIn manually if needed." });
+    } finally {
+      if (seq === parseSeqRef.current) setParsingResume(false);
+    }
+  }
 
   return (
     <Shell tone={cameraOk ? "ok" : "idle"} railText="Pre-join lobby · Mock interview room" right={<span className="chip hide-sm">{aiConfigured ? <><Sparkles size={12} /> AI connected</> : "Local mode"}</span>}>
@@ -218,22 +295,44 @@ export function Lobby({
                 <span>03 · Make it personal</span>
                 <span>Optional</span>
               </label>
-              <input ref={resumeInput} type="file" accept=".pdf,.docx,.txt,.md" hidden onChange={(event) => onSetup({ resumeFile: event.target.files?.[0] ?? null })} />
-              <button type="button" className={`file-btn ${setup.resumeFile ? "has" : ""}`} onClick={() => resumeInput.current?.click()} disabled={preparing}>
+              <input
+                ref={resumeInput}
+                type="file"
+                accept=".pdf,.docx,.txt,.md"
+                hidden
+                onChange={(event) => {
+                  void handleResumeSelect(event.target.files?.[0] ?? null);
+                }}
+              />
+              <button type="button" className={`file-btn ${setup.resumeFile ? "has" : ""}`} onClick={() => resumeInput.current?.click()} disabled={preparing || parsingResume}>
                 <span style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                  {setup.resumeFile ? <FileText size={15} /> : <Upload size={15} />}
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{setup.resumeFile ? setup.resumeFile.name : "Upload resume (PDF / DOCX / TXT)"}</span>
+                  {parsingResume ? <Loader2 size={15} className="animate-spin" /> : setup.resumeFile ? <FileText size={15} /> : <Upload size={15} />}
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {parsingResume ? "Scanning resume for links…" : setup.resumeFile ? setup.resumeFile.name : "Upload resume (PDF / DOCX / TXT)"}
+                  </span>
                 </span>
-                <span className="micro" style={{ margin: 0, flexShrink: 0 }}>{setup.resumeFile ? "Change" : "Tailors Q&A"}</span>
+                <span className="micro" style={{ margin: 0, flexShrink: 0 }}>{parsingResume ? "Reading" : setup.resumeFile ? "Change" : "Auto-fills & tailors"}</span>
               </button>
+              {parseMessage && (
+                <p
+                  className="micro"
+                  style={{
+                    margin: "8px 0 0",
+                    color: parseMessage.tone === "ok" ? "#19764e" : "var(--muted)",
+                    fontWeight: parseMessage.tone === "ok" ? 650 : 500,
+                  }}
+                >
+                  {parseMessage.text}
+                </p>
+              )}
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>
-                <input className="input" style={{ fontSize: 14 }} aria-label="GitHub profile" value={setup.githubUrl} onChange={(event) => onSetup({ githubUrl: event.target.value })} placeholder="GitHub username / URL" disabled={preparing} />
-                <input className="input" style={{ fontSize: 14 }} aria-label="LinkedIn profile" value={setup.linkedinUrl} onChange={(event) => onSetup({ linkedinUrl: event.target.value })} placeholder="LinkedIn URL" disabled={preparing} />
+                <input className="input" style={{ fontSize: 14 }} aria-label="GitHub profile" value={setup.githubUrl} onChange={(event) => updateField("githubUrl", event.target.value)} placeholder="GitHub username / URL" disabled={preparing} />
+                <input className="input" style={{ fontSize: 14 }} aria-label="LinkedIn profile" value={setup.linkedinUrl} onChange={(event) => updateField("linkedinUrl", event.target.value)} placeholder="LinkedIn URL" disabled={preparing} />
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginTop: 10 }}>
-                <input className="input" style={{ fontSize: 14 }} aria-label="Registration Number" value={setup.registrationNo} onChange={(event) => onSetup({ registrationNo: event.target.value })} placeholder="Reg. No (optional)" disabled={preparing} />
-                <input className="input" style={{ fontSize: 14 }} aria-label="Department" value={setup.department} onChange={(event) => onSetup({ department: event.target.value })} placeholder="Department (e.g. CSE)" disabled={preparing} />
-                <input className="input" style={{ fontSize: 14 }} aria-label="Semester" value={setup.semester} onChange={(event) => onSetup({ semester: event.target.value })} placeholder="Semester (e.g. 5)" disabled={preparing} />
+                <input className="input" style={{ fontSize: 14 }} aria-label="Registration Number" value={setup.registrationNo} onChange={(event) => updateField("registrationNo", event.target.value)} placeholder="Reg. No (optional)" disabled={preparing} />
+                <input className="input" style={{ fontSize: 14 }} aria-label="Department" value={setup.department} onChange={(event) => updateField("department", event.target.value)} placeholder="Department (e.g. CSE)" disabled={preparing} />
+                <input className="input" style={{ fontSize: 14 }} aria-label="Semester" value={setup.semester} onChange={(event) => updateField("semester", event.target.value)} placeholder="Semester (e.g. 5)" disabled={preparing} />
               </div>
             </div>
 
@@ -248,7 +347,7 @@ export function Lobby({
               </p>
             )}
 
-            <button type="button" className="btn btn-orange btn-block" onClick={onJoin} disabled={preparing || setup.role.trim().length < 2}>
+            <button type="button" className="btn btn-orange btn-block" onClick={onJoin} disabled={preparing || parsingResume || setup.role.trim().length < 2}>
               {preparing ? (
                 <>
                   <Loader2 size={15} className="animate-spin" /> {INTERVIEWERS[interviewerId].name.split(" ")[0]} is preparing your questions…
