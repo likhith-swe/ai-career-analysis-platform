@@ -7,12 +7,16 @@ import { SelfView } from "./SelfView";
 import { JOB_POST_PRESETS } from "@/lib/job-presets";
 import { INTERVIEWERS } from "@/lib/interviewers";
 import { readinessBand, scoreTone } from "@/lib/readiness";
-import type { HistoryItem, InterviewerId } from "@/lib/types";
+import type { HistoryItem, InterviewMode, InterviewerId } from "@/lib/types";
 
 export type Setup = {
+  mode: InterviewMode;
   presetId: string;
   role: string;
   jobDescription: string;
+  registrationNo: string;
+  department: string;
+  semester: string;
   githubUrl: string;
   linkedinUrl: string;
   resumeFile: File | null;
@@ -154,9 +158,28 @@ export function Lobby({
             </div>
 
             <div className="field">
-              <label className="field-label" htmlFor="job-preset">
-                <span>02 · Role you are interviewing for</span>
+              <label className="field-label">
+                <span>02 · Assessment mode &amp; target role</span>
+                <span>RoleReady Studio</span>
               </label>
+              <div className="tab-row" style={{ marginBottom: 12 }}>
+                <button
+                  type="button"
+                  className={`tab ${setup.mode === "jd_based" ? "active" : ""}`}
+                  disabled={preparing}
+                  onClick={() => onSetup({ mode: "jd_based" })}
+                >
+                  JD Precision Interview
+                </button>
+                <button
+                  type="button"
+                  className={`tab ${setup.mode === "student_based" ? "active" : ""}`}
+                  disabled={preparing}
+                  onClick={() => onSetup({ mode: "student_based" })}
+                >
+                  Student Profile Interview
+                </button>
+              </div>
               <select
                 id="job-preset"
                 className="select"
@@ -206,6 +229,11 @@ export function Lobby({
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginTop: 10 }}>
                 <input className="input" style={{ fontSize: 14 }} aria-label="GitHub profile" value={setup.githubUrl} onChange={(event) => onSetup({ githubUrl: event.target.value })} placeholder="GitHub username / URL" disabled={preparing} />
                 <input className="input" style={{ fontSize: 14 }} aria-label="LinkedIn profile" value={setup.linkedinUrl} onChange={(event) => onSetup({ linkedinUrl: event.target.value })} placeholder="LinkedIn URL" disabled={preparing} />
+              </div>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 10, marginTop: 10 }}>
+                <input className="input" style={{ fontSize: 14 }} aria-label="Registration Number" value={setup.registrationNo} onChange={(event) => onSetup({ registrationNo: event.target.value })} placeholder="Reg. No (optional)" disabled={preparing} />
+                <input className="input" style={{ fontSize: 14 }} aria-label="Department" value={setup.department} onChange={(event) => onSetup({ department: event.target.value })} placeholder="Department (e.g. CSE)" disabled={preparing} />
+                <input className="input" style={{ fontSize: 14 }} aria-label="Semester" value={setup.semester} onChange={(event) => onSetup({ semester: event.target.value })} placeholder="Semester (e.g. 5)" disabled={preparing} />
               </div>
             </div>
 

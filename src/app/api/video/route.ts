@@ -5,9 +5,11 @@ import { videoAnalyses } from "@/db/schema";
 import { requireApiAuth } from "@/lib/auth";
 import { analyseWholeVideo } from "@/lib/gemini-video";
 import { cleanText, errorResponse } from "@/lib/http";
+import { EVALUATION_AXES, evaluateVideoRubric } from "@/lib/interview-evaluation";
 import { sendProfessorReportEmail } from "@/lib/mailer";
+import { buildDocxFilename, buildVideoReportDocx } from "@/lib/report-docx";
 import { buildLocalVideoReport, transcriptSignals } from "@/lib/video-analysis";
-import type { QuestionMark, VideoMetrics, VideoReport } from "@/lib/types";
+import type { InterviewMode, QuestionMark, VideoMetrics, VideoReport } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -48,6 +50,10 @@ export async function POST(request: Request) {
       if (supported.has(providedMime)) mimeType = providedMime;
     }
     const targetRole = cleanText(form.get("targetRole"), 160) || "General interview";
+    const mode: InterviewMode = form.get("mode") === "student_based" ? "student_based" : "jd_based";
+    const registrationNo = cleanText(form.get("registrationNo"), 48);
+    const department = cleanText(form.get("department"), 80);
+    const semester = cleanText(form.get("semester"), 40);
     const transcript = cleanText(form.get("transcript"), 80_000);
     let marks: QuestionMark[] = [];
     try {
@@ -99,24 +105,59 @@ export async function POST(request: Request) {
     } else {
       report = buildLocalVideoReport(metrics, transcript, targetRole, ["GEMINI_API_KEY is not configured. The video was not sent to an AI provider and no visual/content understanding is claimed."]);
     }
+    const evaluation = evaluateVideoRubric({
+      report,
+      metrics,
+      mode,
+      registrationNo,
+      department,
+      semester,
+    });
+    report.evaluation = evaluation;
+    if (evaluation.overallScore !== null) {
+      report.readiness = evaluation.overallScore;
+    }
+
     const id = randomUUID();
-    await db.insert(videoAnalyses).values({ id, ownerKey: identity.ownerKey, userId: identity.userId, targetRole, question, fileName, mimeType, provider: report.provider, metrics, report, transcript });
-    await sendProfessorReportEmail({
+    const createdAt = new Date();
+    await db.insert(videoAnalyses).values({ id, ownerKey: identity.ownerKey, userId: identity.userId, targetRole, question, fileName, mimeType, provider: report.provider, metrics, report, transcript, createdAt });
+
+    const docxBuffer = await buildVideoReportDocx({
+      studentName: identity.user.name,
+      studentEmail: identity.user.email,
+      targetRole,
+      metrics,
+      report,
+      transcript,
+      createdAt,
+    }).catch(() => null);
+
+    const emailDelivery = await sendProfessorReportEmail({
       reportType: "video_assessment",
       reportId: id,
-      studentName: identity.user?.name ?? "Guest Student",
-      studentEmail: identity.user?.email ?? identity.ownerKey,
+      studentName: identity.user.name,
+      studentEmail: identity.user.email,
       targetRole,
-      score: report.readiness,
+      score: evaluation.overallScore ?? report.readiness,
+      modeLabel: mode === "jd_based" ? "JD-Based Video Interview" : "Student-Based Video Interview",
+      statusLabel: evaluation.qualificationStatus.replaceAll("_", " ").toUpperCase(),
+      recommendationLabel: evaluation.recommendation,
       summary: `${report.verdict} — ${report.summary}`,
       highlights: [
-        `Question: ${question || "General interview"}`,
+        ...EVALUATION_AXES.map((axis) => `${axis.label}: ${evaluation.overallScore === null ? "N/M" : `${evaluation.axisScores[axis.key]}/${axis.max}`}`),
         `Duration: ${metrics.durationSeconds.toFixed(1)}s · Audio: ${metrics.averageDbfs ?? "N/M"} dBFS · WPM: ${metrics.wordsPerMinute ?? "N/M"}`,
-        ...report.flaws.slice(0, 3).map((f) => `Flaw: ${f}`),
-        ...report.actions.slice(0, 3).map((a) => `Action: ${a}`),
+        ...report.flaws.slice(0, 3).map((f) => `Area to improve: ${f}`),
+        ...report.actions.slice(0, 3).map((a) => `Next action: ${a}`),
       ],
+      attachment: docxBuffer
+        ? {
+            filename: buildDocxFilename(mode, registrationNo || identity.user.email.split("@")[0]),
+            content: docxBuffer,
+            contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          }
+        : undefined,
     });
-    return Response.json({ id, metrics, report, aiConfigured });
+    return Response.json({ id, metrics, report, aiConfigured, emailDelivery });
   } catch (error) {
     return errorResponse(error, "The video could not be analysed.");
   }

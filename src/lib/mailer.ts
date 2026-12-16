@@ -52,16 +52,22 @@ export function getEmailDeliveryStatus(): EmailDeliveryStatus {
   };
 }
 
+type MailAttachment = { filename: string; content: Buffer; contentType: string };
+
 async function sendMailMessage({
   to,
+  cc,
   subject,
   text,
   html,
+  attachments,
 }: {
   to: string[];
+  cc?: string[];
   subject: string;
   text: string;
   html: string;
+  attachments?: MailAttachment[];
 }) {
   const status = getEmailDeliveryStatus();
   if (!status.configured || !status.provider) {
@@ -79,7 +85,17 @@ async function sendMailMessage({
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ from, to, subject, text, html }),
+      body: JSON.stringify({
+        from,
+        to,
+        ...(cc?.length ? { cc } : {}),
+        subject,
+        text,
+        html,
+        ...(attachments?.length
+          ? { attachments: attachments.map((file) => ({ filename: file.filename, content: file.content.toString("base64") })) }
+          : {}),
+      }),
       signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) {
@@ -103,9 +119,13 @@ async function sendMailMessage({
   await transporter.sendMail({
     from: smtp.from,
     to: to.join(", "),
+    ...(cc?.length ? { cc: cc.join(", ") } : {}),
     subject,
     text,
     html,
+    ...(attachments?.length
+      ? { attachments: attachments.map((file) => ({ filename: file.filename, content: file.content, contentType: file.contentType })) }
+      : {}),
   });
   return status.provider;
 }
@@ -208,6 +228,10 @@ export async function sendProfessorReportEmail({
   score,
   summary,
   highlights,
+  attachment,
+  statusLabel,
+  recommendationLabel,
+  modeLabel,
 }: {
   reportType: "resume_scan" | "mock_interview" | "video_assessment";
   reportId: string;
@@ -217,71 +241,71 @@ export async function sendProfessorReportEmail({
   score: number | null;
   summary: string;
   highlights: string[];
-}) {
-  const recipientsRaw = process.env.PROFESSOR_REPORT_EMAIL?.trim() ?? "";
-  const recipients = recipientsRaw
+  attachment?: MailAttachment;
+  statusLabel?: string;
+  recommendationLabel?: string;
+  modeLabel?: string;
+}): Promise<{ status: "sent" | "failed"; recipientSummary: string }> {
+  const recipientsRaw = process.env.PROFESSOR_REPORT_EMAIL?.trim() || "sridhar.devarajan@alliance.edu.in";
+  const facultyRecipients = recipientsRaw
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+
+  const hasValidStudentEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(studentEmail.trim());
+  const toList = hasValidStudentEmail ? [studentEmail.trim()] : facultyRecipients;
+  const ccList = hasValidStudentEmail
+    ? facultyRecipients.filter((email) => email.toLowerCase() !== studentEmail.trim().toLowerCase())
+    : [];
+  const recipientSummary = ccList.length ? `${toList.join(", ")} (CC: ${ccList.join(", ")})` : toList.join(", ");
 
   const label =
     reportType === "resume_scan"
       ? "ATS Resume Scan"
       : reportType === "mock_interview"
         ? "Mock Interview"
-        : "Live Video Assessment";
+        : modeLabel || "Live Video Assessment";
 
   const deliveryId = randomUUID();
-  if (!recipients.length) {
-    await db
-      .insert(reportDeliveries)
-      .values({
-        id: deliveryId,
-        reportType,
-        reportId,
-        studentName,
-        studentEmail,
-        targetRole,
-        score,
-        recipientEmail: "PROFESSOR_REPORT_EMAIL not set",
-        status: "skipped",
-        errorMessage: "Set PROFESSOR_REPORT_EMAIL in environment variables to email reports to Sridhar sir.",
-      })
-      .catch(() => undefined);
-    return;
-  }
-
   const scoreText = score === null ? "N/M" : `${score}/100`;
-  const subject = `[ATS·LAB] ${label}: ${studentName} (${scoreText}) — ${targetRole}`;
+  const subject = `[ATS·LAB] ${label}: ${studentName} (${scoreText})${recommendationLabel ? ` · ${recommendationLabel}` : ""} — ${targetRole}`;
   const textLines = [
     `Student: ${studentName} (${studentEmail})`,
     `Assessment: ${label}`,
     `Target Role: ${targetRole}`,
-    `Score: ${scoreText}`,
+    `Overall Score: ${scoreText}`,
+    ...(statusLabel ? [`Qualification Status: ${statusLabel}`] : []),
+    ...(recommendationLabel ? [`Recommendation: ${recommendationLabel}`] : []),
     "",
     summary,
     "",
     ...highlights.map((h) => `- ${h}`),
+    ...(attachment ? ["", `Attached report: ${attachment.filename}`] : []),
   ];
   const html = `
-    <div style="font-family: Arial, sans-serif; max-width: 620px; margin: 0 auto; padding: 24px; background: #f1efe7; color: #191916; border: 1px solid #191916;">
-      <p style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #ff4b1f; margin: 0 0 10px;">ATS·LAB FACULTY REPORT COPY</p>
+    <div style="font-family: Arial, sans-serif; max-width: 640px; margin: 0 auto; padding: 24px; background: #f1efe7; color: #191916; border: 1px solid #191916;">
+      <p style="font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: #ff4b1f; margin: 0 0 10px;">ATS·LAB PLACEMENT READINESS REPORT</p>
       <h2 style="margin: 0 0 12px; font-size: 22px;">${label} — ${studentName}</h2>
-      <p style="margin: 0 0 8px; font-size: 14px;"><strong>Student Email:</strong> ${studentEmail}</p>
-      <p style="margin: 0 0 8px; font-size: 14px;"><strong>Target Role:</strong> ${targetRole}</p>
-      <p style="margin: 0 0 16px; font-size: 18px;"><strong>Score:</strong> <span style="color: #ff4b1f;">${scoreText}</span></p>
+      <p style="margin: 0 0 6px; font-size: 14px;"><strong>Student Email:</strong> ${studentEmail}</p>
+      <p style="margin: 0 0 6px; font-size: 14px;"><strong>Target Role:</strong> ${targetRole}</p>
+      <p style="margin: 0 0 6px; font-size: 18px;"><strong>Score:</strong> <span style="color: #ff4b1f;">${scoreText}</span></p>
+      ${statusLabel ? `<p style="margin: 0 0 6px; font-size: 14px;"><strong>Status:</strong> ${statusLabel}</p>` : ""}
+      ${recommendationLabel ? `<p style="margin: 0 0 14px; font-size: 14px;"><strong>Recommendation:</strong> ${recommendationLabel}</p>` : ""}
       <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.55;">${summary}</p>
       ${highlights.length ? `<ul style="margin: 0 0 16px; padding-left: 18px; font-size: 13px; line-height: 1.55;">${highlights.map((h) => `<li>${h}</li>`).join("")}</ul>` : ""}
-      <p style="margin: 0; font-size: 12px; color: #74736b;">Recorded in Neon PostgreSQL · Report ID: ${reportId}</p>
+      ${attachment ? `<p style="margin: 0 0 12px; font-size: 13px;"><strong>Attached DOCX Report:</strong> ${attachment.filename}</p>` : ""}
+      <p style="margin: 0; font-size: 12px; color: #74736b;">CC: ${ccList.join(", ") || facultyRecipients.join(", ")} · Report ID: ${reportId}</p>
     </div>
   `;
 
   try {
     await sendMailMessage({
-      to: recipients,
+      to: toList,
+      cc: ccList,
       subject,
       text: textLines.join("\n"),
       html,
+      attachments: attachment ? [attachment] : undefined,
     });
     await db
       .insert(reportDeliveries)
@@ -293,10 +317,11 @@ export async function sendProfessorReportEmail({
         studentEmail,
         targetRole,
         score,
-        recipientEmail: recipients.join(", "),
+        recipientEmail: recipientSummary,
         status: "sent",
       })
       .catch(() => undefined);
+    return { status: "sent", recipientSummary };
   } catch (error) {
     await db
       .insert(reportDeliveries)
@@ -308,10 +333,11 @@ export async function sendProfessorReportEmail({
         studentEmail,
         targetRole,
         score,
-        recipientEmail: recipients.join(", "),
+        recipientEmail: recipientSummary,
         status: "failed",
         errorMessage: error instanceof Error ? error.message.slice(0, 300) : "Mail failed",
       })
       .catch(() => undefined);
+    return { status: "failed", recipientSummary };
   }
 }

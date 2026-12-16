@@ -12,7 +12,18 @@ import type { HistoryItem, InterviewerId, PreparedQuestion, VideoMetrics, VideoR
 
 type Phase = "lobby" | "live" | "analysing" | "report";
 
-const EMPTY_SETUP: Setup = { presetId: "", role: "", jobDescription: "", githubUrl: "", linkedinUrl: "", resumeFile: null };
+const EMPTY_SETUP: Setup = {
+  mode: "jd_based",
+  presetId: "",
+  role: "",
+  jobDescription: "",
+  registrationNo: "",
+  department: "CSE",
+  semester: "",
+  githubUrl: "",
+  linkedinUrl: "",
+  resumeFile: null,
+};
 
 export function MockInterviewApp() {
   const camera = useCameraMic();
@@ -35,6 +46,8 @@ export function MockInterviewApp() {
   const [analysisError, setAnalysisError] = useState("");
 
   const [report, setReport] = useState<VideoReport | null>(null);
+  const [reportId, setReportId] = useState<string>("");
+  const [emailDelivery, setEmailDelivery] = useState<{ status: string; recipientSummary: string } | null>(null);
   const [metrics, setMetrics] = useState<VideoMetrics | null>(null);
   const [transcript, setTranscript] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
@@ -148,6 +161,10 @@ export function MockInterviewApp() {
           form.set("video", session.file);
         }
         form.set("targetRole", roleRef.current);
+        form.set("mode", setup.mode);
+        form.set("registrationNo", setup.registrationNo);
+        form.set("department", setup.department);
+        form.set("semester", setup.semester);
         form.set("transcript", session.transcript);
         form.set("marks", JSON.stringify(session.marks));
         form.set("metrics", JSON.stringify(measured));
@@ -160,7 +177,7 @@ export function MockInterviewApp() {
         response = await post(true);
       }
       const raw = await response.text();
-      let data: { report?: VideoReport; metrics?: VideoMetrics; error?: string } = {};
+      let data: { id?: string; report?: VideoReport; metrics?: VideoMetrics; emailDelivery?: { status: string; recipientSummary: string }; error?: string } = {};
       try {
         data = JSON.parse(raw) as typeof data;
       } catch {
@@ -169,6 +186,8 @@ export function MockInterviewApp() {
       if (!response.ok || !data.report) throw new Error(data.error ?? "The interview could not be analysed.");
 
       setStep(3);
+      setReportId(data.id ?? "");
+      setEmailDelivery(data.emailDelivery ?? null);
       setReport(data.report);
       setMetrics(data.metrics ?? measured);
       setTranscript(session.transcript);
@@ -203,6 +222,8 @@ export function MockInterviewApp() {
 
   function openHistory(item: HistoryItem) {
     replaceVideoUrl("");
+    setReportId(item.id);
+    setEmailDelivery(null);
     setReport(item.report);
     setMetrics(item.metrics);
     setTranscript(item.transcript);
@@ -242,7 +263,20 @@ export function MockInterviewApp() {
   }
 
   if (phase === "report" && report && metrics) {
-    return <ReportView role={reportRole} report={report} metrics={metrics} transcript={transcript} videoUrl={videoUrl} createdAt={createdAt} onRetake={backToLobby} onBack={backToLobby} />;
+    return (
+      <ReportView
+        reportId={reportId}
+        emailDelivery={emailDelivery}
+        role={reportRole}
+        report={report}
+        metrics={metrics}
+        transcript={transcript}
+        videoUrl={videoUrl}
+        createdAt={createdAt}
+        onRetake={backToLobby}
+        onBack={backToLobby}
+      />
+    );
   }
 
   return (

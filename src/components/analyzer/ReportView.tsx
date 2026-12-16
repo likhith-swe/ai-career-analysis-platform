@@ -3,6 +3,7 @@
 import { useRef, type ReactNode } from "react";
 import { ArrowRight, Download, RotateCcw, Sparkles } from "lucide-react";
 import { Shell } from "./Shell";
+import { EVALUATION_AXES } from "@/lib/interview-evaluation";
 import { formatClock, readinessBand, scoreTone } from "@/lib/readiness";
 import type { VideoMetrics, VideoReport } from "@/lib/types";
 
@@ -30,6 +31,8 @@ function seekSeconds(time: string) {
 }
 
 export function ReportView({
+  reportId,
+  emailDelivery,
   role,
   report,
   metrics,
@@ -39,6 +42,8 @@ export function ReportView({
   onRetake,
   onBack,
 }: {
+  reportId?: string;
+  emailDelivery?: { status: string; recipientSummary: string } | null;
   role: string;
   report: VideoReport;
   metrics: VideoMetrics;
@@ -103,8 +108,13 @@ export function ReportView({
   return (
     <Shell tone="ok" railText="Interview report · Verdict" right={
       <>
+        {reportId && (
+          <a href={`/api/video/${reportId}/docx`} className="btn btn-small hide-sm">
+            <Download size={13} /> DOCX Report
+          </a>
+        )}
         <button type="button" className="btn btn-small hide-sm" onClick={exportReport}>
-          <Download size={13} /> Export
+          <Download size={13} /> Export TXT
         </button>
         <button type="button" className="btn btn-orange btn-small" onClick={onRetake}>
           <RotateCcw size={13} /> Retake
@@ -123,6 +133,14 @@ export function ReportView({
             </h1>
             <div style={{ marginTop: 20, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
               <span className={`verdict-banner ${band.key}`}>{band.label}</span>
+              {report.evaluation && (
+                <>
+                  <span className={`chip ${report.evaluation.qualificationStatus === "qualified" ? "ok" : "rec"}`}>
+                    {report.evaluation.qualificationStatus.replaceAll("_", " ").toUpperCase()}
+                  </span>
+                  <span className="chip">{report.evaluation.recommendation}</span>
+                </>
+              )}
               <span className="chip">
                 {report.provider === "gemini" ? (
                   <>
@@ -133,6 +151,13 @@ export function ReportView({
                 )}
               </span>
             </div>
+            {emailDelivery && (
+              <p className={`notice ${emailDelivery.status === "sent" ? "ok" : "warn"}`} style={{ marginTop: 14 }}>
+                {emailDelivery.status === "sent"
+                  ? `DOCX placement report emailed to ${emailDelivery.recipientSummary}.`
+                  : `Report saved in database; email delivery status: ${emailDelivery.status} (${emailDelivery.recipientSummary}).`}
+              </p>
+            )}
             <p className="page-copy">{report.summary}</p>
             <p style={{ margin: "10px 0 0", fontWeight: 650, fontSize: 15 }}>{report.verdict}</p>
           </div>
@@ -170,6 +195,27 @@ export function ReportView({
           </div>
 
           <div>
+            {report.evaluation && (
+              <div style={{ marginBottom: 30 }}>
+                <span className="sec-label">02 · Placement Evaluation Parameters (100-pt rubric)</span>
+                <div style={{ border: "1px solid var(--line-dark)", background: "var(--paper)" }}>
+                  {EVALUATION_AXES.map((axis) => {
+                    const awarded = report.evaluation!.axisScores[axis.key];
+                    return (
+                      <div key={axis.key} style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, padding: "10px 14px", borderBottom: "1px solid var(--line)", fontSize: 13 }}>
+                        <span>{axis.label}</span>
+                        <strong>{report.evaluation!.overallScore === null ? `N/M / ${axis.max}` : `${awarded} / ${axis.max}`}</strong>
+                      </div>
+                    );
+                  })}
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 12, padding: "12px 14px", background: "var(--soft)", fontSize: 14, fontWeight: 700 }}>
+                    <span>Overall Score · {report.evaluation.readinessLevel} ({report.evaluation.recommendation})</span>
+                    <span>{report.evaluation.overallScore ?? "N/M"} / 100</span>
+                  </div>
+                </div>
+              </div>
+            )}
+
             <span className="sec-label">02 · How you scored</span>
             <div style={{ borderTop: "1px solid var(--line-dark)" }}>
               {report.dimensions.length === 0 && <p className="notice warn">No dimension could be scored from this recording.</p>}

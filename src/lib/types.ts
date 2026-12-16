@@ -103,6 +103,32 @@ export type QuestionReview = {
   improvement: string;
 };
 
+export type InterviewMode = "jd_based" | "student_based";
+export type QualificationStatus = "qualified" | "not_qualified" | "needs_reassessment";
+export type InterviewRecommendation = "Shortlisted" | "Needs Improvement" | "Recommended for Reassessment";
+
+export type AxisScores = {
+  technicalKnowledge: number;
+  problemSolvingCoding: number;
+  communication: number;
+  jdSkillAlignment: number;
+  hrBehavioral: number;
+  videoQuality: number;
+};
+
+export type VideoEvaluationSummary = {
+  mode: InterviewMode;
+  registrationNo: string;
+  department: string;
+  semester: string;
+  axisScores: AxisScores;
+  overallScore: number | null;
+  readinessLevel: "Beginner" | "Developing" | "Interview Ready" | "Highly Ready" | "Not Measured";
+  qualificationStatus: QualificationStatus;
+  recommendation: InterviewRecommendation;
+  scoreGuideLabel: string;
+};
+
 export type VideoReport = {
   readiness: number | null;
   verdict: string;
@@ -116,6 +142,7 @@ export type VideoReport = {
   transcriptExcerpt?: string;
   fullTranscript?: string;
   questionReviews?: QuestionReview[];
+  evaluation?: VideoEvaluationSummary;
   limitations: string[];
   resources: ResourceLink[];
 };
