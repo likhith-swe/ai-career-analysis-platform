@@ -80,6 +80,7 @@ async function sendMailMessage({
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ from, to, subject, text, html }),
+      signal: AbortSignal.timeout(20_000),
     });
     if (!res.ok) {
       const body = await res.text();
@@ -95,6 +96,9 @@ async function sendMailMessage({
     secure: smtp.secure,
     requireTLS: !smtp.secure,
     auth: { user: smtp.user, pass: smtp.pass },
+    connectionTimeout: 15_000,
+    greetingTimeout: 15_000,
+    socketTimeout: 20_000,
   });
   await transporter.sendMail({
     from: smtp.from,

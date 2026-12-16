@@ -1,4 +1,7 @@
-import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { rateLimits } from "@/db/schema";
 
 const DEFAULT_ALLOWED_DOMAINS = ["alliance.edu.in"];
 
@@ -154,5 +157,83 @@ export async function verifyCaptchaChallenge(token: string, answer: string): Pro
     return { ok: true };
   } catch {
     return { ok: false, error: "The captcha is not proper. Could not verify CAPTCHA." };
+  }
+}
+
+export class RateLimitError extends Error {
+  readonly status = 429;
+  readonly retryAfterSeconds: number;
+  constructor(message: string, retryAfterSeconds = 60) {
+    super(message);
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+function ipHashSecret(): string {
+  return process.env.IP_HASH_SECRET?.trim() || captchaSecret();
+}
+
+export function keyedHash(value: string): string {
+  return createHmac("sha256", ipHashSecret()).update(value).digest("hex");
+}
+
+export function sha256(value: string | Buffer): string {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+export function clientIp(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  const realIp = request.headers.get("x-real-ip")?.trim();
+  return (forwarded || realIp || "unknown").slice(0, 64);
+}
+
+const DEFAULT_ALLOWED_ORIGINS = new Set([
+  "https://ats.nexvra.in",
+  "https://ai-career-analysis-platform.vercel.app",
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+]);
+
+export function assertSameOrigin(request: Request): void {
+  const origin = request.headers.get("origin");
+  if (!origin) return;
+  const expected = new URL(request.url).origin;
+  const configured = (process.env.TRUSTED_ORIGINS ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const allowed = origin === expected || DEFAULT_ALLOWED_ORIGINS.has(origin) || configured.includes(origin);
+  if (!allowed) {
+    const err = new Error("Cross-origin request rejected.") as Error & { status?: number };
+    err.status = 403;
+    throw err;
+  }
+}
+
+export async function enforceRateLimit(
+  request: Request | Headers,
+  bucket: string,
+  limit: number,
+  windowSeconds = 60,
+): Promise<void> {
+  const headers = request instanceof Request ? request.headers : request;
+  const ip = (headers.get("x-forwarded-for")?.split(",")[0]?.trim() || headers.get("x-real-ip")?.trim() || "unknown").slice(0, 64);
+  const key = keyedHash(`${bucket}:${ip}`);
+  const resetAt = new Date(Date.now() + windowSeconds * 1000);
+  const rows = await db
+    .insert(rateLimits)
+    .values({ key, count: 1, resetAt })
+    .onConflictDoUpdate({
+      target: rateLimits.key,
+      set: {
+        count: sql`case when ${rateLimits.resetAt} <= now() then 1 else ${rateLimits.count} + 1 end`,
+        resetAt: sql`case when ${rateLimits.resetAt} <= now() then ${resetAt} else ${rateLimits.resetAt} end`,
+      },
+    })
+    .returning({ count: rateLimits.count, resetAt: rateLimits.resetAt });
+  const current = rows[0];
+  if ((current?.count ?? 1) > limit) {
+    const retryAfter = Math.max(1, Math.ceil(((current?.resetAt.getTime() ?? Date.now()) - Date.now()) / 1000));
+    throw new RateLimitError("Too many requests. Please wait a moment and try again.", retryAfter);
   }
 }

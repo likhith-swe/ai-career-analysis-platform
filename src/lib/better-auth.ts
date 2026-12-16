@@ -8,7 +8,7 @@ import { db } from "@/db";
 import { authSchema } from "@/db/auth-schema";
 import { recordLoginEvent } from "./admin";
 import { getEmailDeliveryStatus, markOtpLogVerified, sendVerificationOtpEmail } from "./mailer";
-import { getAllowedEmailDomains, isCollegeEmailAllowed, verifyCaptchaChallenge } from "./security";
+import { getAllowedEmailDomains, isCollegeEmailAllowed, enforceRateLimit, RateLimitError, verifyCaptchaChallenge } from "./security";
 import {
   claimGuestDataForId,
   extractCookieValue,
@@ -119,11 +119,11 @@ export const auth = betterAuth({
   },
   socialProviders: buildSocialProviders(),
   session: {
-    expiresIn: 60 * 60 * 24 * 30,
-    updateAge: 60 * 60 * 24,
+    expiresIn: 60 * 60 * 12,
+    updateAge: 60 * 60,
     cookieCache: {
       enabled: true,
-      maxAge: 5 * 60,
+      maxAge: 60,
     },
   },
   account: {
@@ -154,6 +154,20 @@ export const auth = betterAuth({
         "/sign-in/email-otp",
       ]);
       if (restrictedPaths.has(ctx.path)) {
+        if (ctx.headers) {
+          try {
+            if (ctx.path === "/email-otp/send-verification-otp") {
+              await enforceRateLimit(ctx.headers, "auth_otp_send", 6, 600);
+            } else {
+              await enforceRateLimit(ctx.headers, "auth_attempt", 15, 600);
+            }
+          } catch (err) {
+            if (err instanceof RateLimitError) {
+              throw new APIError("TOO_MANY_REQUESTS", { message: err.message });
+            }
+            throw err;
+          }
+        }
         const body = ctx.body as { email?: string } | undefined;
         const email = body?.email?.trim().toLowerCase() ?? "";
         if (email && !isCollegeEmailAllowed(email)) {

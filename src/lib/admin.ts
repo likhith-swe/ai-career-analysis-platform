@@ -141,12 +141,12 @@ export async function getAdminOverview() {
     db.select({ userId: account.userId, providerId: account.providerId }).from(account),
     db.select().from(session).orderBy(desc(session.createdAt)),
     db.select().from(loginEvents).orderBy(desc(loginEvents.loggedInAt)),
-    db.select().from(emailOtpLogs).orderBy(desc(emailOtpLogs.createdAt)).limit(100),
-    db.select().from(reportDeliveries).orderBy(desc(reportDeliveries.createdAt)).limit(100),
+    db.select().from(emailOtpLogs).orderBy(desc(emailOtpLogs.createdAt)).limit(5000),
+    db.select().from(reportDeliveries).orderBy(desc(reportDeliveries.createdAt)).limit(5000),
     db.select({ ownerKey: profiles.ownerKey, userId: profiles.userId, targetRole: profiles.targetRole }).from(profiles),
-    db.select().from(scans).orderBy(desc(scans.createdAt)).limit(100),
-    db.select().from(mockSessions).orderBy(desc(mockSessions.createdAt)).limit(100),
-    db.select().from(videoAnalyses).orderBy(desc(videoAnalyses.createdAt)).limit(100),
+    db.select().from(scans).orderBy(desc(scans.createdAt)).limit(5000),
+    db.select().from(mockSessions).orderBy(desc(mockSessions.createdAt)).limit(5000),
+    db.select().from(videoAnalyses).orderBy(desc(videoAnalyses.createdAt)).limit(5000),
   ]);
 
   const adminEmails = configuredAdminEmails();
@@ -558,7 +558,7 @@ export function buildLoginsCsv(rows: AdminLoginRow[]): string {
         .join(","),
     );
   }
-  return lines.join("\r\n");
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
 }
 
 export function buildReportsCsv(rows: AdminStudentReport[]): string {
@@ -591,5 +591,5 @@ export function buildReportsCsv(rows: AdminStudentReport[]): string {
         .join(","),
     );
   }
-  return lines.join("\r\n");
+  return `\uFEFF${lines.join("\r\n")}\r\n`;
 }

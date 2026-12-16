@@ -6,12 +6,15 @@ import { account } from "@/db/schema";
 import { requireApiAuth, UnauthorizedError } from "@/lib/auth";
 import { hashBetterAuthPassword } from "@/lib/guest-claim";
 import { errorResponse } from "@/lib/http";
+import { assertSameOrigin, enforceRateLimit } from "@/lib/security";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
   try {
+    assertSameOrigin(request);
+    await enforceRateLimit(request, "password_update", 10, 900);
     const identity = await requireApiAuth();
     const body = (await request.json().catch(() => ({}))) as { password?: string };
     const password = typeof body.password === "string" ? body.password : "";
