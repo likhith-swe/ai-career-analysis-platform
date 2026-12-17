@@ -293,7 +293,7 @@ export async function sendProfessorReportEmail({
       ${recommendationLabel ? `<p style="margin: 0 0 14px; font-size: 14px;"><strong>Recommendation:</strong> ${recommendationLabel}</p>` : ""}
       <p style="margin: 0 0 16px; font-size: 14px; line-height: 1.55;">${summary}</p>
       ${highlights.length ? `<ul style="margin: 0 0 16px; padding-left: 18px; font-size: 13px; line-height: 1.55;">${highlights.map((h) => `<li>${h}</li>`).join("")}</ul>` : ""}
-      ${attachment ? `<p style="margin: 0 0 12px; font-size: 13px;"><strong>Attached DOCX Report:</strong> ${attachment.filename}</p>` : ""}
+      ${attachment ? `<p style="margin: 0 0 12px; font-size: 13px;"><strong>Attached Read-Only PDF Report:</strong> ${attachment.filename}</p>` : ""}
       <p style="margin: 0; font-size: 12px; color: #74736b;">CC: ${ccList.join(", ") || facultyRecipients.join(", ")} · Report ID: ${reportId}</p>
     </div>
   `;

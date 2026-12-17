@@ -165,7 +165,7 @@ export function AdminPortal() {
       if (!response.ok) throw new Error(payload.error ?? "Could not save evaluation.");
       setEvalMessage(
         resendEmail && payload.emailDelivery
-          ? `Saved remarks and emailed updated DOCX (${payload.emailDelivery.status}: ${payload.emailDelivery.recipientSummary}).`
+          ? `Saved remarks and emailed updated PDF (${payload.emailDelivery.status}: ${payload.emailDelivery.recipientSummary}).`
           : "Saved faculty evaluation remarks to PostgreSQL.",
       );
       await loadOverview();
@@ -570,9 +570,9 @@ export function AdminPortal() {
                         </td>
                         <td style={{ padding: "12px 0 12px 10px", whiteSpace: "nowrap" }}>
                           <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                            {rep.docxUrl && (
-                              <a href={rep.docxUrl} className="btn btn-small">
-                                <Download size={12} /> DOCX
+                            {rep.pdfUrl && (
+                              <a href={rep.pdfUrl} className="btn btn-small">
+                                <Download size={12} /> PDF
                               </a>
                             )}
                             {rep.reportType === "Video Assessment" && (
@@ -588,7 +588,7 @@ export function AdminPortal() {
                 </table>
                 {evalId && (
                   <div style={{ marginTop: 18, padding: 18, border: "1px solid var(--ink)", background: "rgba(25,25,22,.025)" }}>
-                    <span className="section-label">Faculty Evaluator Remarks &amp; Resend DOCX</span>
+                    <span className="section-label">Faculty Evaluator Remarks &amp; Resend PDF</span>
                     <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginTop: 12 }}>
                       <div className="field">
                         <label className="field-label" htmlFor="eval-status">Qualification Status</label>
@@ -608,7 +608,7 @@ export function AdminPortal() {
                       </div>
                     </div>
                     <div className="field">
-                      <label className="field-label" htmlFor="eval-remarks">Evaluator Remarks (printed on Section 4 of the DOCX)</label>
+                      <label className="field-label" htmlFor="eval-remarks">Evaluator Remarks (printed on Section 4 of the PDF)</label>
                       <textarea id="eval-remarks" className="textarea" style={{ minHeight: 80 }} value={evalRemarks} onChange={(e) => setEvalRemarks(e.target.value)} placeholder="Add faculty remarks, technical observations, or next-round guidance..." disabled={evalBusy} />
                     </div>
                     {evalMessage && <p className="notice success" style={{ marginBottom: 12 }}>{evalMessage}</p>}
@@ -617,7 +617,7 @@ export function AdminPortal() {
                         {evalBusy ? "Saving…" : "Save Remarks"}
                       </button>
                       <button type="button" className="btn btn-dark btn-small" disabled={evalBusy} onClick={() => void saveEvaluation(evalId, true)}>
-                        {evalBusy ? "Sending…" : "Save & Email Updated DOCX (To Student + CC Sridhar Sir)"}
+                        {evalBusy ? "Sending…" : "Save & Email Updated PDF (To Student + CC Sridhar Sir)"}
                       </button>
                     </div>
                   </div>

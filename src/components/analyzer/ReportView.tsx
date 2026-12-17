@@ -65,57 +65,14 @@ export function ReportView({
     videoRef.current.scrollIntoView({ behavior: "smooth", block: "center" });
   }
 
-  function exportReport() {
-    const lines = [
-      `ATS·LAB MOCK INTERVIEW REPORT — ${role}`,
-      `Reviewer: ${report.provider === "gemini" ? "Gemini AI full-video review" : "Local signal analysis"}`,
-      `Readiness: ${report.readiness ?? "Not measured"} / 100 — ${band.label}`,
-      "",
-      report.summary,
-      "",
-      "DIMENSIONS",
-      ...report.dimensions.flatMap((item) => [`${item.name}: ${item.score ?? "Not scored"}`, `  ${item.finding}`, `  Evidence: ${item.evidence}`]),
-      "",
-      "QUESTION BY QUESTION",
-      ...(report.questionReviews ?? []).flatMap((item, i) => [`Q${i + 1}. ${item.question} — ${item.score ?? "n/a"}`, `  ${item.feedback}`, `  Improve: ${item.improvement}`]),
-      "",
-      "STRENGTHS",
-      ...report.strengths.map((item) => `- ${item}`),
-      "",
-      "TO FIX",
-      ...report.flaws.map((item) => `- ${item}`),
-      "",
-      "NEXT ACTIONS",
-      ...report.actions.map((item) => `- ${item}`),
-      "",
-      "TRANSCRIPT",
-      fullTranscript || "(none)",
-      "",
-      "MEASURED SIGNALS",
-      JSON.stringify(metrics, null, 2),
-      "",
-      "LIMITATIONS",
-      ...report.limitations.map((item) => `- ${item}`),
-    ];
-    const url = URL.createObjectURL(new Blob([lines.join("\n")], { type: "text/plain" }));
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = "ats-lab-mock-interview-report.txt";
-    anchor.click();
-    URL.revokeObjectURL(url);
-  }
-
   return (
     <Shell tone="ok" railText="Interview report · Verdict" right={
       <>
         {reportId && (
-          <a href={`/api/video/${reportId}/docx`} className="btn btn-small hide-sm">
-            <Download size={13} /> DOCX Report
+          <a href={`/api/video/${reportId}/pdf`} className="btn btn-small hide-sm">
+            <Download size={13} /> PDF Report
           </a>
         )}
-        <button type="button" className="btn btn-small hide-sm" onClick={exportReport}>
-          <Download size={13} /> Export TXT
-        </button>
         <button type="button" className="btn btn-orange btn-small" onClick={onRetake}>
           <RotateCcw size={13} /> Retake
         </button>
@@ -154,7 +111,7 @@ export function ReportView({
             {emailDelivery && (
               <p className={`notice ${emailDelivery.status === "sent" ? "ok" : "warn"}`} style={{ marginTop: 14 }}>
                 {emailDelivery.status === "sent"
-                  ? `DOCX placement report emailed to ${emailDelivery.recipientSummary}.`
+                  ? `Read-only PDF placement report emailed to ${emailDelivery.recipientSummary}.`
                   : `Report saved in database; email delivery status: ${emailDelivery.status} (${emailDelivery.recipientSummary}).`}
               </p>
             )}
@@ -357,9 +314,11 @@ export function ReportView({
           <button type="button" className="btn btn-orange" onClick={onRetake}>
             <RotateCcw size={14} /> Retake the interview
           </button>
-          <button type="button" className="btn" onClick={exportReport}>
-            <Download size={14} /> Export report
-          </button>
+          {reportId && (
+            <a href={`/api/video/${reportId}/pdf`} className="btn">
+              <Download size={14} /> Download PDF report
+            </a>
+          )}
           <button type="button" className="btn btn-quiet" onClick={onBack}>
             Back to lobby
           </button>

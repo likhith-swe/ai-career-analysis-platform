@@ -12,6 +12,12 @@ export const runtime = "nodejs";
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const identity = await requireApiAuth();
+    if (!identity.user.isAdmin) {
+      return NextResponse.json(
+        { error: "Evaluation summaries are issued as read-only PDF files. Download the PDF report instead." },
+        { status: 403 },
+      );
+    }
     const { id } = await context.params;
     const condition = identity.user.isAdmin
       ? eq(videoAnalyses.id, id)

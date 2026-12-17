@@ -121,7 +121,7 @@ export interface AdminStudentReport {
   qualificationStatus?: string;
   recommendation?: string;
   evaluatorRemarks?: string;
-  docxUrl?: string;
+  pdfUrl?: string;
   createdAt: string;
 }
 
@@ -447,7 +447,7 @@ export async function getAdminOverview() {
         score: m.report?.readiness ?? null,
         summary: m.report?.summary ?? `Status: ${m.status} (${m.answers.length}/${m.questions.length} answered)`,
         details: `${m.difficulty} · ${m.questions.length} questions`,
-        docxUrl: m.report ? `/api/interview/${m.id}/docx` : undefined,
+        pdfUrl: m.report ? `/api/interview/${m.id}/pdf` : undefined,
         createdAt: m.createdAt.toISOString(),
       };
     }),
@@ -466,7 +466,7 @@ export async function getAdminOverview() {
         qualificationStatus: evaluation?.qualificationStatus,
         recommendation: evaluation?.recommendation,
         evaluatorRemarks: evaluation?.evaluatorRemarks,
-        docxUrl: `/api/video/${v.id}/docx`,
+        pdfUrl: `/api/video/${v.id}/pdf`,
         createdAt: v.createdAt.toISOString(),
       };
     }),

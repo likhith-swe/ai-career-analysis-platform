@@ -7,7 +7,7 @@ import { getIdentity } from "@/lib/auth";
 import { errorResponse } from "@/lib/http";
 import { EVALUATION_AXES, evaluateVideoRubric } from "@/lib/interview-evaluation";
 import { sendProfessorReportEmail } from "@/lib/mailer";
-import { buildDocxFilename, buildVideoReportDocx } from "@/lib/report-docx";
+import { buildPdfFilename, buildVideoReportPdf } from "@/lib/report-pdf";
 import { assertSameOrigin } from "@/lib/security";
 import type { InterviewRecommendation, QualificationStatus, VideoReport } from "@/lib/types";
 
@@ -91,7 +91,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       const studentEmail = ownerRows[0]?.email ?? record.ownerKey;
       const evaluation = updatedReport.evaluation!;
 
-      const docxBuffer = await buildVideoReportDocx({
+      const pdfBuffer = await buildVideoReportPdf({
         studentName,
         studentEmail,
         targetRole: record.targetRole,
@@ -116,11 +116,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
           ...EVALUATION_AXES.map((axis) => `${axis.label}: ${evaluation.overallScore === null ? "N/M" : `${evaluation.axisScores[axis.key]}/${axis.max}`}`),
           ...(updatedReport.actions.slice(0, 3).map((a) => `Next action: ${a}`)),
         ],
-        attachment: docxBuffer
+        attachment: pdfBuffer
           ? {
-              filename: buildDocxFilename(evaluation.mode, evaluation.registrationNo || studentEmail.split("@")[0]),
-              content: docxBuffer,
-              contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              filename: buildPdfFilename(evaluation.mode, evaluation.registrationNo || studentEmail.split("@")[0]),
+              content: pdfBuffer,
+              contentType: "application/pdf",
             }
           : undefined,
       });

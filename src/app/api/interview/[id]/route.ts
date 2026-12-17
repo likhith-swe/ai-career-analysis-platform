@@ -6,7 +6,7 @@ import { errorResponse } from "@/lib/http";
 import { buildMockReport, scoreAnswer } from "@/lib/interview";
 import { EVALUATION_AXES, evaluateMockSessionSummary } from "@/lib/interview-evaluation";
 import { sendProfessorReportEmail } from "@/lib/mailer";
-import { buildDocxFilename, buildMockReportDocx } from "@/lib/report-docx";
+import { buildMockReportPdf, buildPdfFilename } from "@/lib/report-pdf";
 
 export const dynamic = "force-dynamic";
 
@@ -55,7 +55,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         answers,
         report,
       });
-      const docxBuffer = await buildMockReportDocx({
+      const pdfBuffer = await buildMockReportPdf({
         studentName: identity.user.name,
         studentEmail: identity.user.email,
         targetRole: session.targetRole,
@@ -83,11 +83,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             return `${q.prompt} — ${ans?.score ?? 0}/100 (${ans?.seconds ?? 0}s)`;
           }),
         ],
-        attachment: docxBuffer
+        attachment: pdfBuffer
           ? {
-              filename: buildDocxFilename("mock_text", identity.user.email.split("@")[0]),
-              content: docxBuffer,
-              contentType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              filename: buildPdfFilename("mock_text", identity.user.email.split("@")[0]),
+              content: pdfBuffer,
+              contentType: "application/pdf",
             }
           : undefined,
       });
